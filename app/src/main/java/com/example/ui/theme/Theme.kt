@@ -1,0 +1,90 @@
+package com.example.ui.theme
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+enum class ThemeMode {
+  SYSTEM,
+  LIGHT,
+  DARK,
+}
+
+private val JournalLightColorScheme = lightColorScheme(
+  primary = SagePrimary,
+  onPrimary = Color.White,
+  primaryContainer = SagePrimaryContainer,
+  onPrimaryContainer = SageOnPrimaryContainer,
+  secondary = SlateSecondary,
+  onSecondary = Color.White,
+  secondaryContainer = SlateSecondaryContainer,
+  onSecondaryContainer = InkPrimary,
+  tertiary = TerracottaTertiary,
+  onTertiary = Color.White,
+  background = PaperBackground,
+  onBackground = InkPrimary,
+  surface = PaperBackground,
+  onSurface = InkPrimary,
+  surfaceVariant = PaperSurfaceVariant,
+  onSurfaceVariant = InkSecondary,
+  surfaceContainerLow = PaperSurface,
+  surfaceContainer = PaperSurfaceElevated,
+  surfaceContainerHigh = PaperSurfaceVariant,
+  outline = InkOutline,
+  outlineVariant = InkOutline,
+)
+
+private val JournalDarkColorScheme = darkColorScheme(
+  primary = SageDarkPrimary,
+  onPrimary = Color(0xFF0E261E),
+  primaryContainer = SageDarkPrimaryContainer,
+  onPrimaryContainer = SageDarkOnPrimaryContainer,
+  secondary = SlateDarkSecondary,
+  onSecondary = Color(0xFF19242E),
+  secondaryContainer = SlateDarkSecondaryContainer,
+  onSecondaryContainer = LinenPrimary,
+  tertiary = TerracottaDarkTertiary,
+  onTertiary = Color(0xFF331811),
+  background = ObsidianBackground,
+  onBackground = LinenPrimary,
+  surface = ObsidianBackground,
+  onSurface = LinenPrimary,
+  surfaceVariant = ObsidianSurfaceVariant,
+  onSurfaceVariant = LinenSecondary,
+  surfaceContainerLow = ObsidianSurface,
+  surfaceContainer = ObsidianSurfaceElevated,
+  surfaceContainerHigh = ObsidianSurfaceVariant,
+  outline = ObsidianOutline,
+  outlineVariant = ObsidianOutline,
+)
+
+val JournalShapes = Shapes(
+  small = RoundedCornerShape(10.dp),
+  medium = RoundedCornerShape(16.dp),
+  large = RoundedCornerShape(22.dp),
+)
+
+@Composable
+fun JournalTheme(
+  themeMode: ThemeMode = ThemeMode.SYSTEM,
+  content: @Composable () -> Unit,
+) {
+  val isDark = when (themeMode) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+  }
+
+  MaterialTheme(
+    colorScheme = if (isDark) JournalDarkColorScheme else JournalLightColorScheme,
+    typography = JournalTypography,
+    shapes = JournalShapes,
+    content = content,
+  )
+}
