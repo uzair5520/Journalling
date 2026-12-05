@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.R
+import java.util.UUID
 
 enum class Mood(
   @StringRes val labelRes: Int,
@@ -24,8 +25,11 @@ enum class Mood(
 }
 
 data class JournalEntry(
+  val id: String = UUID.randomUUID().toString(),
   val title: String,
   val body: String,
   val dateMillis: Long,
+  val updatedAt: Long = dateMillis,
   val mood: Mood,
+  val isDeleted: Boolean = false,
 )

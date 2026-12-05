@@ -1,5 +1,7 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -13,73 +15,91 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.model.JournalEntry
 import com.example.model.Mood
 import com.example.ui.navigation.JournalDestination
 import com.example.ui.screens.EntriesScreen
+import com.example.ui.screens.EntryDetailScreen
 import com.example.ui.screens.NewEntryScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.ThemeMode
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.Flow
 
 @Composable
 fun JournalApp(
   themeMode: ThemeMode,
   onThemeModeChange: (ThemeMode) -> Unit,
+  entries: List<JournalEntry>,
   newEntryState: NewEntryUiState,
+  feedbackFlow: Flow<UiFeedback>,
+  observeEntry: (String) -> Flow<JournalEntry?>,
   onTitleChange: (String) -> Unit,
   onBodyChange: (String) -> Unit,
   onMoodSelected: (Mood) -> Unit,
-  onSaveEntry: () -> Boolean,
+  onSaveEntry: () -> Unit,
+  onUpdateEntry: (JournalEntry, String, String, Mood, () -> Unit) -> Unit,
+  onDeleteEntry: (JournalEntry) -> Unit,
+  onRestoreEntry: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val navController = rememberNavController()
-  val navBackStackEntry by navController.currentBackStackEntryAsState()
-  val currentDestination = navBackStackEntry?.destination
+  var currentTab by rememberSaveable { mutableStateOf(JournalDestination.Entries) }
+  var selectedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+  val isDetailScreen = selectedEntryId != null
   val snackbarHostState = remember { SnackbarHostState() }
-  val scope = rememberCoroutineScope()
   val context = LocalContext.current
 
-  val handleSaveClick: () -> Unit = {
-    val saved = onSaveEntry()
-    val message = if (saved) {
-      context.getString(R.string.new_entry_saved_message)
-    } else {
-      context.getString(R.string.new_entry_empty_error)
-    }
-    scope.launch {
+  if (!isDetailScreen && currentTab != JournalDestination.Entries) {
+    BackHandler { currentTab = JournalDestination.Entries }
+  }
+
+  LaunchedEffect(feedbackFlow) {
+    feedbackFlow.collect { feedback ->
       snackbarHostState.currentSnackbarData?.dismiss()
-      snackbarHostState.showSnackbar(message)
+      when (feedback) {
+        UiFeedback.Saved ->
+          snackbarHostState.showSnackbar(context.getString(R.string.new_entry_saved_message))
+        UiFeedback.Updated ->
+          snackbarHostState.showSnackbar(context.getString(R.string.entry_updated_message))
+        UiFeedback.Empty ->
+          snackbarHostState.showSnackbar(context.getString(R.string.new_entry_empty_error))
+        UiFeedback.Error ->
+          snackbarHostState.showSnackbar(context.getString(R.string.new_entry_save_error))
+        is UiFeedback.Deleted -> {
+          val result = snackbarHostState.showSnackbar(
+            message = context.getString(R.string.entry_deleted_message),
+            actionLabel = context.getString(R.string.action_undo),
+            duration = SnackbarDuration.Short,
+          )
+          if (result == SnackbarResult.ActionPerformed) {
+            onRestoreEntry(feedback.entryId)
+          }
+        }
+      }
     }
   }
 
   val navigateToTab: (JournalDestination) -> Unit = { destination ->
-    navController.navigate(destination.route) {
-      popUpTo(navController.graph.findStartDestination().id) {
-        saveState = true
-      }
-      launchSingleTop = true
-      restoreState = true
-    }
+    selectedEntryId = null
+    currentTab = destination
   }
 
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -96,37 +116,44 @@ fun JournalApp(
             .fillMaxSize()
             .padding(innerPadding),
         ) {
-          NavigationRail(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-          ) {
-            JournalDestination.entries.forEach { destination ->
-              val selected = currentDestination?.hierarchy?.any {
-                it.route == destination.route
-              } == true
-              NavigationRailItem(
-                selected = selected,
-                onClick = { navigateToTab(destination) },
-                icon = {
-                  Icon(
-                    imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                    contentDescription = stringResource(destination.labelRes),
-                  )
-                },
-                label = { Text(text = stringResource(destination.labelRes)) },
-                modifier = Modifier.testTag(destination.testTag),
-              )
+          if (!isDetailScreen) {
+            NavigationRail(
+              containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+              JournalDestination.entries.forEach { destination ->
+                val selected = currentTab == destination
+                NavigationRailItem(
+                  selected = selected,
+                  onClick = { navigateToTab(destination) },
+                  icon = {
+                    Icon(
+                      imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                      contentDescription = stringResource(destination.labelRes),
+                    )
+                  },
+                  label = { Text(text = stringResource(destination.labelRes)) },
+                  modifier = Modifier.testTag(destination.testTag),
+                )
+              }
             }
           }
 
-          JournalNavHost(
-            navController = navController,
+          JournalScreenContent(
+            currentTab = currentTab,
+            selectedEntryId = selectedEntryId,
             themeMode = themeMode,
             onThemeModeChange = onThemeModeChange,
+            entries = entries,
             newEntryState = newEntryState,
+            observeEntry = observeEntry,
             onTitleChange = onTitleChange,
             onBodyChange = onBodyChange,
             onMoodSelected = onMoodSelected,
-            onSaveClick = handleSaveClick,
+            onSaveClick = onSaveEntry,
+            onUpdateEntry = onUpdateEntry,
+            onDeleteEntry = onDeleteEntry,
+            onEntryClick = { entryId -> selectedEntryId = entryId },
+            onCloseDetail = { selectedEntryId = null },
             onNavigateToNewEntry = { navigateToTab(JournalDestination.NewEntry) },
             modifier = Modifier.weight(1f),
           )
@@ -138,38 +165,45 @@ fun JournalApp(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-          NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-          ) {
-            JournalDestination.entries.forEach { destination ->
-              val selected = currentDestination?.hierarchy?.any {
-                it.route == destination.route
-              } == true
-              NavigationBarItem(
-                selected = selected,
-                onClick = { navigateToTab(destination) },
-                icon = {
-                  Icon(
-                    imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                    contentDescription = stringResource(destination.labelRes),
-                  )
-                },
-                label = { Text(text = stringResource(destination.labelRes)) },
-                modifier = Modifier.testTag(destination.testTag),
-              )
+          if (!isDetailScreen) {
+            NavigationBar(
+              containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+              JournalDestination.entries.forEach { destination ->
+                val selected = currentTab == destination
+                NavigationBarItem(
+                  selected = selected,
+                  onClick = { navigateToTab(destination) },
+                  icon = {
+                    Icon(
+                      imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                      contentDescription = stringResource(destination.labelRes),
+                    )
+                  },
+                  label = { Text(text = stringResource(destination.labelRes)) },
+                  modifier = Modifier.testTag(destination.testTag),
+                )
+              }
             }
           }
         },
       ) { innerPadding ->
-        JournalNavHost(
-          navController = navController,
+        JournalScreenContent(
+          currentTab = currentTab,
+          selectedEntryId = selectedEntryId,
           themeMode = themeMode,
           onThemeModeChange = onThemeModeChange,
+          entries = entries,
           newEntryState = newEntryState,
+          observeEntry = observeEntry,
           onTitleChange = onTitleChange,
           onBodyChange = onBodyChange,
           onMoodSelected = onMoodSelected,
-          onSaveClick = handleSaveClick,
+          onSaveClick = onSaveEntry,
+          onUpdateEntry = onUpdateEntry,
+          onDeleteEntry = onDeleteEntry,
+          onEntryClick = { entryId -> selectedEntryId = entryId },
+          onCloseDetail = { selectedEntryId = null },
           onNavigateToNewEntry = { navigateToTab(JournalDestination.NewEntry) },
           modifier = Modifier.padding(innerPadding),
         )
@@ -179,40 +213,57 @@ fun JournalApp(
 }
 
 @Composable
-private fun JournalNavHost(
-  navController: NavHostController,
+private fun JournalScreenContent(
+  currentTab: JournalDestination,
+  selectedEntryId: String?,
   themeMode: ThemeMode,
   onThemeModeChange: (ThemeMode) -> Unit,
+  entries: List<JournalEntry>,
   newEntryState: NewEntryUiState,
+  observeEntry: (String) -> Flow<JournalEntry?>,
   onTitleChange: (String) -> Unit,
   onBodyChange: (String) -> Unit,
   onMoodSelected: (Mood) -> Unit,
   onSaveClick: () -> Unit,
+  onUpdateEntry: (JournalEntry, String, String, Mood, () -> Unit) -> Unit,
+  onDeleteEntry: (JournalEntry) -> Unit,
+  onEntryClick: (String) -> Unit,
+  onCloseDetail: () -> Unit,
   onNavigateToNewEntry: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  NavHost(
-    navController = navController,
-    startDestination = JournalDestination.Entries.route,
-    modifier = modifier.fillMaxSize(),
-  ) {
-    composable(JournalDestination.Entries.route) {
-      EntriesScreen(onNavigateToNewEntry = onNavigateToNewEntry)
-    }
-    composable(JournalDestination.NewEntry.route) {
-      NewEntryScreen(
-        uiState = newEntryState,
-        onTitleChange = onTitleChange,
-        onBodyChange = onBodyChange,
-        onMoodSelected = onMoodSelected,
-        onSaveClick = onSaveClick,
+  Box(modifier = modifier.fillMaxSize()) {
+    if (selectedEntryId != null) {
+      val entryFlow = remember(selectedEntryId) { observeEntry(selectedEntryId) }
+      val entry by entryFlow.collectAsStateWithLifecycle(initialValue = null)
+
+      EntryDetailScreen(
+        entry = entry,
+        onBackClick = onCloseDetail,
+        onSaveClick = { original, title, body, mood ->
+          onUpdateEntry(original, title, body, mood, onCloseDetail)
+        },
       )
-    }
-    composable(JournalDestination.Settings.route) {
-      SettingsScreen(
-        themeMode = themeMode,
-        onThemeModeChange = onThemeModeChange,
-      )
+    } else {
+      when (currentTab) {
+        JournalDestination.Entries -> EntriesScreen(
+          entries = entries,
+          onEntryClick = onEntryClick,
+          onDeleteEntry = onDeleteEntry,
+          onNavigateToNewEntry = onNavigateToNewEntry,
+        )
+        JournalDestination.NewEntry -> NewEntryScreen(
+          uiState = newEntryState,
+          onTitleChange = onTitleChange,
+          onBodyChange = onBodyChange,
+          onMoodSelected = onMoodSelected,
+          onSaveClick = onSaveClick,
+        )
+        JournalDestination.Settings -> SettingsScreen(
+          themeMode = themeMode,
+          onThemeModeChange = onThemeModeChange,
+        )
+      }
     }
   }
 }
