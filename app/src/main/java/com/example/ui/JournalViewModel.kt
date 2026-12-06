@@ -1,13 +1,17 @@
 package com.example.ui
 
 import android.net.Uri
+import android.util.Patterns
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.example.data.AuthResult
 import com.example.data.JournalRepository
+import com.example.data.SupabaseAuthRepository
 import com.example.data.local.PhotoStorageManager
+import com.example.data.local.UserSession
 import com.example.model.JournalEntry
 import com.example.model.JournalPhoto
 import com.example.model.MAX_PHOTOS_PER_ENTRY
@@ -19,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -36,6 +41,16 @@ data class NewEntryUiState(
   val isProcessingPhoto: Boolean = false,
 )
 
+data class AuthUiState(
+  val emailInput: String = "",
+  val passwordInput: String = "",
+  val session: UserSession? = null,
+  val isSupabaseConfigured: Boolean = false,
+  val isLoading: Boolean = false,
+  val inlineMessageRes: Int? = null,
+  val inlineErrorText: String? = null,
+)
+
 sealed interface UiFeedback {
   data object Saved : UiFeedback
   data object Updated : UiFeedback
@@ -48,6 +63,7 @@ sealed interface UiFeedback {
 class JournalViewModel(
   private val repository: JournalRepository,
   private val photoStorage: PhotoStorageManager,
+  private val authRepository: SupabaseAuthRepository,
 ) : ViewModel() {
   private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
   val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
@@ -57,6 +73,24 @@ class JournalViewModel(
 
   private val _isProcessingDetailPhoto = MutableStateFlow(false)
   val isProcessingDetailPhoto: StateFlow<Boolean> = _isProcessingDetailPhoto.asStateFlow()
+
+  private val _authFormState = MutableStateFlow(
+    AuthUiState(isSupabaseConfigured = authRepository.isConfigured),
+  )
+
+  val authUiState: StateFlow<AuthUiState> = combine(
+    _authFormState,
+    authRepository.session,
+  ) { form, session ->
+    form.copy(
+      session = session,
+      isSupabaseConfigured = authRepository.isConfigured,
+    )
+  }.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5_000),
+    initialValue = AuthUiState(isSupabaseConfigured = authRepository.isConfigured),
+  )
 
   val entries: StateFlow<List<JournalEntry>> = repository.entries.stateIn(
     scope = viewModelScope,
@@ -76,6 +110,116 @@ class JournalViewModel(
 
   fun setThemeMode(mode: ThemeMode) {
     _themeMode.value = mode
+  }
+
+  fun onAuthEmailChange(email: String) {
+    _authFormState.update {
+      it.copy(emailInput = email, inlineMessageRes = null, inlineErrorText = null)
+    }
+  }
+
+  fun onAuthPasswordChange(password: String) {
+    _authFormState.update {
+      it.copy(passwordInput = password, inlineMessageRes = null, inlineErrorText = null)
+    }
+  }
+
+  fun logIn() {
+    val email = _authFormState.value.emailInput.trim()
+    val password = _authFormState.value.passwordInput
+    if (!validateAuthInput(email, password)) return
+
+    viewModelScope.launch {
+      _authFormState.update { it.copy(isLoading = true, inlineMessageRes = null, inlineErrorText = null) }
+      when (val result = authRepository.logIn(email, password)) {
+        AuthResult.SignedIn -> {
+          _authFormState.update {
+            it.copy(isLoading = false, passwordInput = "", inlineMessageRes = null, inlineErrorText = null)
+          }
+          _feedback.send(UiFeedback.Message(R.string.settings_account_logged_in))
+        }
+        AuthResult.NotConfigured -> _authFormState.update {
+          it.copy(isLoading = false, inlineMessageRes = R.string.settings_account_not_configured)
+        }
+        AuthResult.NetworkUnavailable -> _authFormState.update {
+          it.copy(isLoading = false, inlineMessageRes = R.string.settings_account_offline_error)
+        }
+        is AuthResult.Failure -> _authFormState.update {
+          it.copy(
+            isLoading = false,
+            inlineMessageRes = if (result.message == null) R.string.settings_account_auth_error else null,
+            inlineErrorText = result.message,
+          )
+        }
+        else -> _authFormState.update { it.copy(isLoading = false) }
+      }
+    }
+  }
+
+  fun signUp() {
+    val email = _authFormState.value.emailInput.trim()
+    val password = _authFormState.value.passwordInput
+    if (!validateAuthInput(email, password)) return
+
+    viewModelScope.launch {
+      _authFormState.update { it.copy(isLoading = true, inlineMessageRes = null, inlineErrorText = null) }
+      when (val result = authRepository.signUp(email, password)) {
+        AuthResult.SignedIn -> {
+          _authFormState.update {
+            it.copy(isLoading = false, passwordInput = "", inlineMessageRes = null, inlineErrorText = null)
+          }
+          _feedback.send(UiFeedback.Message(R.string.settings_account_logged_in))
+        }
+        AuthResult.ConfirmationEmailSent -> _authFormState.update {
+          it.copy(
+            isLoading = false,
+            passwordInput = "",
+            inlineMessageRes = R.string.settings_account_signup_confirm_email,
+          )
+        }
+        AuthResult.NotConfigured -> _authFormState.update {
+          it.copy(isLoading = false, inlineMessageRes = R.string.settings_account_not_configured)
+        }
+        AuthResult.NetworkUnavailable -> _authFormState.update {
+          it.copy(isLoading = false, inlineMessageRes = R.string.settings_account_offline_error)
+        }
+        is AuthResult.Failure -> _authFormState.update {
+          it.copy(
+            isLoading = false,
+            inlineMessageRes = if (result.message == null) R.string.settings_account_auth_error else null,
+            inlineErrorText = result.message,
+          )
+        }
+        else -> _authFormState.update { it.copy(isLoading = false) }
+      }
+    }
+  }
+
+  fun logOut() {
+    viewModelScope.launch {
+      _authFormState.update { it.copy(isLoading = true, inlineMessageRes = null, inlineErrorText = null) }
+      authRepository.logOut()
+      _authFormState.update {
+        it.copy(isLoading = false, passwordInput = "", inlineMessageRes = null, inlineErrorText = null)
+      }
+      _feedback.send(UiFeedback.Message(R.string.settings_account_logged_out))
+    }
+  }
+
+  private fun validateAuthInput(email: String, password: String): Boolean {
+    if (email.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+      _authFormState.update {
+        it.copy(inlineMessageRes = R.string.settings_account_invalid_email, inlineErrorText = null)
+      }
+      return false
+    }
+    if (password.length < 6) {
+      _authFormState.update {
+        it.copy(inlineMessageRes = R.string.settings_account_short_password, inlineErrorText = null)
+      }
+      return false
+    }
+    return true
   }
 
   fun onTitleChange(title: String) {
@@ -366,11 +510,12 @@ class JournalViewModel(
     fun factory(
       repository: JournalRepository,
       photoStorage: PhotoStorageManager,
+      authRepository: SupabaseAuthRepository,
     ): ViewModelProvider.Factory =
       object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-          return JournalViewModel(repository, photoStorage) as T
+          return JournalViewModel(repository, photoStorage, authRepository) as T
         }
       }
   }
