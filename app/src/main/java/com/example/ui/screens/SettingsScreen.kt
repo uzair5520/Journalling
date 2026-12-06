@@ -66,6 +66,8 @@ fun SettingsScreen(
   onThemeModeChange: (ThemeMode) -> Unit,
   aiReflectEnabled: Boolean,
   onAiReflectEnabledChange: (Boolean) -> Unit,
+  aiCaptionEnabled: Boolean,
+  onAiCaptionEnabledChange: (Boolean) -> Unit,
   authState: AuthUiState,
   onAuthEmailChange: (String) -> Unit,
   onAuthPasswordChange: (String) -> Unit,
@@ -464,6 +466,69 @@ fun SettingsScreen(
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.testTag("ai_reflect_privacy_note"),
+            )
+          }
+        }
+      }
+
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = stringResource(R.string.settings_section_ai_caption),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+        )
+
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+          ),
+          shape = MaterialTheme.shapes.medium,
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+              )
+              Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Text(
+                  text = stringResource(R.string.settings_ai_caption_title),
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = stringResource(R.string.settings_ai_caption_description),
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = aiCaptionEnabled,
+                onCheckedChange = onAiCaptionEnabledChange,
+                modifier = Modifier.testTag("ai_caption_toggle"),
+              )
+            }
+
+            Text(
+              text = stringResource(R.string.settings_ai_caption_privacy_note),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.testTag("ai_caption_privacy_note"),
             )
           }
         }

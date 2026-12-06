@@ -56,6 +56,10 @@ class SessionStore(private val context: Context) {
     prefs[KEY_AI_REFLECT_ENABLED] ?: false
   }
 
+  val aiCaptionEnabledFlow: Flow<Boolean> = context.sessionDataStore.data.map { prefs ->
+    prefs[KEY_AI_CAPTION_ENABLED] ?: false
+  }
+
   suspend fun saveSession(session: UserSession) {
     context.sessionDataStore.edit { prefs ->
       prefs[KEY_USER_ID] = session.userId
@@ -78,6 +82,12 @@ class SessionStore(private val context: Context) {
     }
   }
 
+  suspend fun setAiCaptionEnabled(enabled: Boolean) {
+    context.sessionDataStore.edit { prefs ->
+      prefs[KEY_AI_CAPTION_ENABLED] = enabled
+    }
+  }
+
   suspend fun clearSession() {
     context.sessionDataStore.edit { prefs ->
       prefs.remove(KEY_USER_ID)
@@ -97,5 +107,6 @@ class SessionStore(private val context: Context) {
     val KEY_EXPIRES_AT = longPreferencesKey("expires_at")
     val KEY_LAST_SYNCED_AT = longPreferencesKey("last_synced_at")
     val KEY_AI_REFLECT_ENABLED = booleanPreferencesKey("ai_reflect_enabled")
+    val KEY_AI_CAPTION_ENABLED = booleanPreferencesKey("ai_caption_enabled")
   }
 }

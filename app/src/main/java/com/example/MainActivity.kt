@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.AiCaptionRepository
 import com.example.data.AiReflectRepository
 import com.example.data.JournalRepository
 import com.example.data.JournalSyncRepository
@@ -43,6 +44,11 @@ class MainActivity : ComponentActivity() {
       authRepository = authRepository,
       sessionStore = sessionStore,
     )
+    val aiCaptionRepository = AiCaptionRepository(
+      authRepository = authRepository,
+      sessionStore = sessionStore,
+      photoStorage = photoStorage,
+    )
     val networkMonitor = NetworkMonitor(applicationContext)
 
     setContent {
@@ -53,12 +59,17 @@ class MainActivity : ComponentActivity() {
           authRepository = authRepository,
           syncRepository = syncRepository,
           aiReflectRepository = aiReflectRepository,
+          aiCaptionRepository = aiCaptionRepository,
           networkMonitor = networkMonitor,
         ),
       )
       val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
       val aiReflectEnabled by viewModel.aiReflectEnabled.collectAsStateWithLifecycle()
+      val aiCaptionEnabled by viewModel.aiCaptionEnabled.collectAsStateWithLifecycle()
       val reflectQuestions by viewModel.reflectQuestions.collectAsStateWithLifecycle()
+      val isSuggestingCaption by viewModel.isSuggestingCaption.collectAsStateWithLifecycle()
+      val captionSheetState by viewModel.captionSheetState.collectAsStateWithLifecycle()
+      val pendingDetailCaption by viewModel.pendingDetailCaption.collectAsStateWithLifecycle()
       val authState by viewModel.authUiState.collectAsStateWithLifecycle()
       val entries by viewModel.entries.collectAsStateWithLifecycle()
       val photosByEntry by viewModel.activePhotosByEntry.collectAsStateWithLifecycle()
@@ -71,8 +82,17 @@ class MainActivity : ComponentActivity() {
           onThemeModeChange = viewModel::setThemeMode,
           aiReflectEnabled = aiReflectEnabled,
           onAiReflectEnabledChange = viewModel::setAiReflectEnabled,
+          aiCaptionEnabled = aiCaptionEnabled,
+          onAiCaptionEnabledChange = viewModel::setAiCaptionEnabled,
           reflectQuestions = reflectQuestions,
           onDismissReflectSheet = viewModel::dismissReflectSheet,
+          isSuggestingCaption = isSuggestingCaption,
+          captionSheetState = captionSheetState,
+          pendingDetailCaption = pendingDetailCaption,
+          onSuggestPhotoCaption = viewModel::suggestPhotoCaption,
+          onAddCaptionToEntryText = viewModel::addCaptionToEntryText,
+          onConsumePendingDetailCaption = viewModel::consumePendingDetailCaption,
+          onDismissCaptionSheet = viewModel::dismissCaptionSheet,
           authState = authState,
           onAuthEmailChange = viewModel::onAuthEmailChange,
           onAuthPasswordChange = viewModel::onAuthPasswordChange,

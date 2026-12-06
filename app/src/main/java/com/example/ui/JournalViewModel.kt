@@ -7,8 +7,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.example.data.AiCaptionRepository
 import com.example.data.AiReflectRepository
 import com.example.data.AuthResult
+import com.example.data.CaptionResult
 import com.example.data.JournalRepository
 import com.example.data.JournalSyncRepository
 import com.example.data.NetworkMonitor
@@ -61,12 +63,26 @@ data class AuthUiState(
   val inlineErrorText: String? = null,
 )
 
+data class CaptionSheetState(
+  val entryId: String,
+  val isNewEntry: Boolean,
+  val photo: JournalPhoto,
+  val caption: String,
+  val prompt: String,
+)
+
+data class PendingDetailCaption(
+  val entryId: String,
+  val caption: String,
+)
+
 sealed interface UiFeedback {
   data object Saved : UiFeedback
   data object Updated : UiFeedback
   data object Empty : UiFeedback
   data object Error : UiFeedback
   data class Message(@StringRes val messageRes: Int) : UiFeedback
+  data class PhotoSaveError(val exceptionName: String) : UiFeedback
   data class Deleted(val entryId: String) : UiFeedback
 }
 
@@ -76,6 +92,7 @@ class JournalViewModel(
   private val authRepository: SupabaseAuthRepository,
   private val syncRepository: JournalSyncRepository,
   private val aiReflectRepository: AiReflectRepository,
+  private val aiCaptionRepository: AiCaptionRepository,
   private val networkMonitor: NetworkMonitor,
 ) : ViewModel() {
   private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
@@ -87,8 +104,23 @@ class JournalViewModel(
     initialValue = false,
   )
 
+  val aiCaptionEnabled: StateFlow<Boolean> = aiCaptionRepository.aiCaptionEnabled.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5_000),
+    initialValue = false,
+  )
+
   private val _reflectQuestions = MutableStateFlow<List<String>?>(null)
   val reflectQuestions: StateFlow<List<String>?> = _reflectQuestions.asStateFlow()
+
+  private val _isSuggestingCaption = MutableStateFlow(false)
+  val isSuggestingCaption: StateFlow<Boolean> = _isSuggestingCaption.asStateFlow()
+
+  private val _captionSheetState = MutableStateFlow<CaptionSheetState?>(null)
+  val captionSheetState: StateFlow<CaptionSheetState?> = _captionSheetState.asStateFlow()
+
+  private val _pendingDetailCaption = MutableStateFlow<PendingDetailCaption?>(null)
+  val pendingDetailCaption: StateFlow<PendingDetailCaption?> = _pendingDetailCaption.asStateFlow()
 
   private val _newEntryState = MutableStateFlow(NewEntryUiState())
   val newEntryState: StateFlow<NewEntryUiState> = _newEntryState.asStateFlow()
@@ -169,8 +201,91 @@ class JournalViewModel(
     }
   }
 
+  fun setAiCaptionEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      aiCaptionRepository.setAiCaptionEnabled(enabled)
+    }
+  }
+
   fun dismissReflectSheet() {
     _reflectQuestions.value = null
+  }
+
+  fun suggestPhotoCaption(
+    entryId: String,
+    mood: Mood,
+    photo: JournalPhoto,
+    isNewEntry: Boolean,
+  ) {
+    if (_isSuggestingCaption.value) return
+    viewModelScope.launch {
+      val isOnline = runCatching { networkMonitor.isOnline.first() }.getOrDefault(false)
+      if (!isOnline) {
+        _feedback.send(UiFeedback.Message(R.string.caption_offline_error))
+        return@launch
+      }
+
+      _isSuggestingCaption.value = true
+      try {
+        when (val result = aiCaptionRepository.suggestCaption(entryId, mood, photo)) {
+          is CaptionResult.Success -> {
+            _captionSheetState.value = CaptionSheetState(
+              entryId = entryId,
+              isNewEntry = isNewEntry,
+              photo = result.photo,
+              caption = result.caption,
+              prompt = result.prompt,
+            )
+          }
+          CaptionResult.Offline ->
+            _feedback.send(UiFeedback.Message(R.string.caption_offline_error))
+          CaptionResult.NotSignedIn ->
+            _feedback.send(UiFeedback.Message(R.string.caption_not_signed_in_error))
+          CaptionResult.NotConfigured ->
+            _feedback.send(UiFeedback.Message(R.string.caption_not_configured_error))
+          CaptionResult.ImagePrepFailed ->
+            _feedback.send(UiFeedback.Message(R.string.caption_photo_too_large_error))
+          CaptionResult.Error ->
+            _feedback.send(UiFeedback.Message(R.string.caption_failed_error))
+          CaptionResult.NotEnabled -> Unit
+        }
+      } finally {
+        _isSuggestingCaption.value = false
+      }
+    }
+  }
+
+  fun addCaptionToEntryText() {
+    val sheet = _captionSheetState.value ?: return
+    _captionSheetState.value = null
+    val trimmedCaption = sheet.caption.trim()
+    if (trimmedCaption.isEmpty()) return
+
+    if (sheet.isNewEntry) {
+      _newEntryState.update { state ->
+        state.copy(body = appendCaptionText(state.body, trimmedCaption))
+      }
+    } else {
+      _pendingDetailCaption.value = PendingDetailCaption(
+        entryId = sheet.entryId,
+        caption = trimmedCaption,
+      )
+    }
+    viewModelScope.launch {
+      _feedback.send(UiFeedback.Message(R.string.caption_added_message))
+    }
+  }
+
+  fun consumePendingDetailCaption() {
+    _pendingDetailCaption.value = null
+  }
+
+  fun dismissCaptionSheet() {
+    _captionSheetState.value = null
+  }
+
+  private fun appendCaptionText(currentBody: String, caption: String): String {
+    return if (currentBody.isBlank()) caption else "${currentBody.trimEnd()}\n\n$caption"
   }
 
   fun onAuthEmailChange(email: String) {
@@ -349,7 +464,7 @@ class JournalViewModel(
 
     viewModelScope.launch {
       _newEntryState.update { it.copy(isProcessingPhoto = true) }
-      var hadError = false
+      var firstErrorClass: String? = null
       val added = mutableListOf<JournalPhoto>()
       for (uri in toProcess) {
         val photoId = UUID.randomUUID().toString()
@@ -362,8 +477,10 @@ class JournalViewModel(
             updatedAt = System.currentTimeMillis(),
             isDeleted = false,
           )
-        } catch (_: Exception) {
-          hadError = true
+        } catch (e: Exception) {
+          if (firstErrorClass == null) {
+            firstErrorClass = formatPhotoErrorLabel(e)
+          }
         }
       }
       _newEntryState.update { state ->
@@ -373,7 +490,7 @@ class JournalViewModel(
         )
       }
       when {
-        hadError -> _feedback.send(UiFeedback.Message(R.string.photos_save_error))
+        firstErrorClass != null -> _feedback.send(UiFeedback.PhotoSaveError(firstErrorClass))
         skippedForLimit -> _feedback.send(UiFeedback.Message(R.string.photos_limit_reached))
       }
     }
@@ -408,9 +525,9 @@ class JournalViewModel(
             isProcessingPhoto = false,
           )
         }
-      } catch (_: Exception) {
+      } catch (e: Exception) {
         _newEntryState.update { it.copy(isProcessingPhoto = false) }
-        _feedback.send(UiFeedback.Message(R.string.photos_save_error))
+        _feedback.send(UiFeedback.PhotoSaveError(formatPhotoErrorLabel(e)))
       } finally {
         photoStorage.deleteFileQuietly(tempFile)
       }
@@ -440,7 +557,7 @@ class JournalViewModel(
 
     viewModelScope.launch {
       _isProcessingDetailPhoto.value = true
-      var hadError = false
+      var firstErrorClass: String? = null
       for (uri in toProcess) {
         val photoId = UUID.randomUUID().toString()
         try {
@@ -454,16 +571,18 @@ class JournalViewModel(
               isDeleted = false,
             ),
           )
-        } catch (_: Exception) {
-          hadError = true
+        } catch (e: Exception) {
+          if (firstErrorClass == null) {
+            firstErrorClass = formatPhotoErrorLabel(e)
+          }
         }
       }
       _isProcessingDetailPhoto.value = false
       when {
-        hadError -> _feedback.send(UiFeedback.Message(R.string.photos_save_error))
+        firstErrorClass != null -> _feedback.send(UiFeedback.PhotoSaveError(firstErrorClass))
         skippedForLimit -> _feedback.send(UiFeedback.Message(R.string.photos_limit_reached))
       }
-      if (toProcess.isNotEmpty() && !hadError) {
+      if (toProcess.isNotEmpty() && firstErrorClass == null) {
         triggerSilentSyncIfSignedIn()
       }
     }
@@ -500,12 +619,23 @@ class JournalViewModel(
           ),
         )
         triggerSilentSyncIfSignedIn()
-      } catch (_: Exception) {
-        _feedback.send(UiFeedback.Message(R.string.photos_save_error))
+      } catch (e: Exception) {
+        _feedback.send(UiFeedback.PhotoSaveError(formatPhotoErrorLabel(e)))
       } finally {
         _isProcessingDetailPhoto.value = false
         photoStorage.deleteFileQuietly(tempFile)
       }
+    }
+  }
+
+  private fun formatPhotoErrorLabel(e: Exception): String {
+    val className = e::class.java.simpleName.ifBlank { "Exception" }
+    if (e !is IllegalArgumentException) return className
+    val msg = e.message?.trim().orEmpty()
+    return if (msg.isNotEmpty() && !msg.contains("/") && !msg.contains("://")) {
+      "$className: $msg"
+    } else {
+      className
     }
   }
 
@@ -641,6 +771,7 @@ class JournalViewModel(
       authRepository: SupabaseAuthRepository,
       syncRepository: JournalSyncRepository,
       aiReflectRepository: AiReflectRepository,
+      aiCaptionRepository: AiCaptionRepository,
       networkMonitor: NetworkMonitor,
     ): ViewModelProvider.Factory =
       object : ViewModelProvider.Factory {
@@ -652,6 +783,7 @@ class JournalViewModel(
             authRepository = authRepository,
             syncRepository = syncRepository,
             aiReflectRepository = aiReflectRepository,
+            aiCaptionRepository = aiCaptionRepository,
             networkMonitor = networkMonitor,
           ) as T
         }

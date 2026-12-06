@@ -51,6 +51,9 @@ import java.util.Locale
 @Composable
 fun NewEntryScreen(
   uiState: NewEntryUiState,
+  showSuggestCaption: Boolean,
+  isSuggestingCaption: Boolean,
+  onSuggestCaptionForPhoto: (String, Mood, JournalPhoto) -> Unit,
   onTitleChange: (String) -> Unit,
   onBodyChange: (String) -> Unit,
   onMoodSelected: (Mood) -> Unit,
@@ -175,6 +178,11 @@ fun NewEntryScreen(
       PhotoGallerySection(
         photos = uiState.photos,
         isProcessingPhoto = uiState.isProcessingPhoto,
+        showSuggestCaption = showSuggestCaption,
+        isSuggestingCaption = isSuggestingCaption,
+        onSuggestCaptionForPhoto = { photo ->
+          onSuggestCaptionForPhoto(uiState.draftEntryId, uiState.selectedMood, photo)
+        },
         onAddPhotoUris = onAddPhotos,
         onCreateCameraCapture = onCreateCameraCapture,
         onCameraCaptured = onCameraCaptured,

@@ -38,6 +38,7 @@ import com.example.R
 import com.example.model.JournalEntry
 import com.example.model.JournalPhoto
 import com.example.model.Mood
+import com.example.ui.components.CaptionBottomSheet
 import com.example.ui.components.ReflectBottomSheet
 import com.example.ui.navigation.JournalDestination
 import com.example.ui.screens.EntriesScreen
@@ -54,8 +55,17 @@ fun JournalApp(
   onThemeModeChange: (ThemeMode) -> Unit,
   aiReflectEnabled: Boolean,
   onAiReflectEnabledChange: (Boolean) -> Unit,
+  aiCaptionEnabled: Boolean,
+  onAiCaptionEnabledChange: (Boolean) -> Unit,
   reflectQuestions: List<String>?,
   onDismissReflectSheet: () -> Unit,
+  isSuggestingCaption: Boolean,
+  captionSheetState: CaptionSheetState?,
+  pendingDetailCaption: PendingDetailCaption?,
+  onSuggestPhotoCaption: (String, Mood, JournalPhoto, Boolean) -> Unit,
+  onAddCaptionToEntryText: () -> Unit,
+  onConsumePendingDetailCaption: () -> Unit,
+  onDismissCaptionSheet: () -> Unit,
   authState: AuthUiState,
   onAuthEmailChange: (String) -> Unit,
   onAuthPasswordChange: (String) -> Unit,
@@ -111,6 +121,10 @@ fun JournalApp(
           snackbarHostState.showSnackbar(context.getString(R.string.new_entry_save_error))
         is UiFeedback.Message ->
           snackbarHostState.showSnackbar(context.getString(feedback.messageRes))
+        is UiFeedback.PhotoSaveError ->
+          snackbarHostState.showSnackbar(
+            "${context.getString(R.string.photos_save_error)} [${feedback.exceptionName}]",
+          )
         is UiFeedback.Deleted -> {
           val result = snackbarHostState.showSnackbar(
             message = context.getString(R.string.entry_deleted_message),
@@ -173,6 +187,12 @@ fun JournalApp(
             onThemeModeChange = onThemeModeChange,
             aiReflectEnabled = aiReflectEnabled,
             onAiReflectEnabledChange = onAiReflectEnabledChange,
+            aiCaptionEnabled = aiCaptionEnabled,
+            onAiCaptionEnabledChange = onAiCaptionEnabledChange,
+            isSuggestingCaption = isSuggestingCaption,
+            pendingDetailCaption = pendingDetailCaption,
+            onSuggestPhotoCaption = onSuggestPhotoCaption,
+            onConsumePendingDetailCaption = onConsumePendingDetailCaption,
             authState = authState,
             onAuthEmailChange = onAuthEmailChange,
             onAuthPasswordChange = onAuthPasswordChange,
@@ -243,6 +263,12 @@ fun JournalApp(
           onThemeModeChange = onThemeModeChange,
           aiReflectEnabled = aiReflectEnabled,
           onAiReflectEnabledChange = onAiReflectEnabledChange,
+          aiCaptionEnabled = aiCaptionEnabled,
+          onAiCaptionEnabledChange = onAiCaptionEnabledChange,
+          isSuggestingCaption = isSuggestingCaption,
+          pendingDetailCaption = pendingDetailCaption,
+          onSuggestPhotoCaption = onSuggestPhotoCaption,
+          onConsumePendingDetailCaption = onConsumePendingDetailCaption,
           authState = authState,
           onAuthEmailChange = onAuthEmailChange,
           onAuthPasswordChange = onAuthPasswordChange,
@@ -285,6 +311,16 @@ fun JournalApp(
       onDismiss = onDismissReflectSheet,
     )
   }
+
+  if (captionSheetState != null) {
+    CaptionBottomSheet(
+      photo = captionSheetState.photo,
+      caption = captionSheetState.caption,
+      prompt = captionSheetState.prompt,
+      onAddToEntryText = onAddCaptionToEntryText,
+      onDismiss = onDismissCaptionSheet,
+    )
+  }
 }
 
 @Composable
@@ -295,6 +331,12 @@ private fun JournalScreenContent(
   onThemeModeChange: (ThemeMode) -> Unit,
   aiReflectEnabled: Boolean,
   onAiReflectEnabledChange: (Boolean) -> Unit,
+  aiCaptionEnabled: Boolean,
+  onAiCaptionEnabledChange: (Boolean) -> Unit,
+  isSuggestingCaption: Boolean,
+  pendingDetailCaption: PendingDetailCaption?,
+  onSuggestPhotoCaption: (String, Mood, JournalPhoto, Boolean) -> Unit,
+  onConsumePendingDetailCaption: () -> Unit,
   authState: AuthUiState,
   onAuthEmailChange: (String) -> Unit,
   onAuthPasswordChange: (String) -> Unit,
@@ -338,6 +380,13 @@ private fun JournalScreenContent(
         entry = entry,
         photos = entryPhotos,
         isProcessingPhoto = isProcessingDetailPhoto,
+        showSuggestCaption = aiCaptionEnabled,
+        isSuggestingCaption = isSuggestingCaption,
+        pendingCaption = pendingDetailCaption,
+        onConsumePendingCaption = onConsumePendingDetailCaption,
+        onSuggestCaptionForPhoto = { entryId, mood, photo ->
+          onSuggestPhotoCaption(entryId, mood, photo, false)
+        },
         onBackClick = onCloseDetail,
         onAddPhotos = onAddEntryPhotos,
         onCreateCameraCapture = onCreateCameraCapture,
@@ -359,6 +408,11 @@ private fun JournalScreenContent(
         )
         JournalDestination.NewEntry -> NewEntryScreen(
           uiState = newEntryState,
+          showSuggestCaption = aiCaptionEnabled,
+          isSuggestingCaption = isSuggestingCaption,
+          onSuggestCaptionForPhoto = { entryId, mood, photo ->
+            onSuggestPhotoCaption(entryId, mood, photo, true)
+          },
           onTitleChange = onTitleChange,
           onBodyChange = onBodyChange,
           onMoodSelected = onMoodSelected,
@@ -374,6 +428,8 @@ private fun JournalScreenContent(
           onThemeModeChange = onThemeModeChange,
           aiReflectEnabled = aiReflectEnabled,
           onAiReflectEnabledChange = onAiReflectEnabledChange,
+          aiCaptionEnabled = aiCaptionEnabled,
+          onAiCaptionEnabledChange = onAiCaptionEnabledChange,
           authState = authState,
           onAuthEmailChange = onAuthEmailChange,
           onAuthPasswordChange = onAuthPasswordChange,

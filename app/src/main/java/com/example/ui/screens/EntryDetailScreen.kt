@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import com.example.R
 import com.example.model.JournalEntry
 import com.example.model.JournalPhoto
 import com.example.model.Mood
+import com.example.ui.PendingDetailCaption
 import com.example.ui.components.PhotoGallerySection
 import java.io.File
 import java.text.SimpleDateFormat
@@ -60,6 +62,11 @@ fun EntryDetailScreen(
   entry: JournalEntry?,
   photos: List<JournalPhoto>,
   isProcessingPhoto: Boolean,
+  showSuggestCaption: Boolean,
+  isSuggestingCaption: Boolean,
+  pendingCaption: PendingDetailCaption?,
+  onConsumePendingCaption: () -> Unit,
+  onSuggestCaptionForPhoto: (String, Mood, JournalPhoto) -> Unit,
   onBackClick: () -> Unit,
   onAddPhotos: (String, Int, List<Uri>) -> Unit,
   onCreateCameraCapture: () -> Pair<File, Uri>,
@@ -94,6 +101,16 @@ fun EntryDetailScreen(
   var title by remember(entry.id) { mutableStateOf(entry.title) }
   var body by remember(entry.id) { mutableStateOf(entry.body) }
   var selectedMood by remember(entry.id) { mutableStateOf(entry.mood) }
+
+  LaunchedEffect(entry.id, pendingCaption) {
+    if (pendingCaption != null && pendingCaption.entryId == entry.id) {
+      val trimmedCaption = pendingCaption.caption.trim()
+      if (trimmedCaption.isNotEmpty()) {
+        body = if (body.isBlank()) trimmedCaption else "${body.trimEnd()}\n\n$trimmedCaption"
+      }
+      onConsumePendingCaption()
+    }
+  }
 
   val formattedDate = remember(entry.dateMillis) {
     SimpleDateFormat("EEEE, MMM d, yyyy", Locale.getDefault()).format(Date(entry.dateMillis))
@@ -230,6 +247,11 @@ fun EntryDetailScreen(
       PhotoGallerySection(
         photos = photos,
         isProcessingPhoto = isProcessingPhoto,
+        showSuggestCaption = showSuggestCaption,
+        isSuggestingCaption = isSuggestingCaption,
+        onSuggestCaptionForPhoto = { photo ->
+          onSuggestCaptionForPhoto(entry.id, selectedMood, photo)
+        },
         onAddPhotoUris = { uris -> onAddPhotos(entry.id, photos.size, uris) },
         onCreateCameraCapture = onCreateCameraCapture,
         onCameraCaptured = { file, uri, success ->

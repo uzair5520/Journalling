@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,9 +25,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,10 +62,14 @@ import com.example.model.JournalPhoto
 import com.example.model.MAX_PHOTOS_PER_ENTRY
 import java.io.File
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PhotoGallerySection(
   photos: List<JournalPhoto>,
   isProcessingPhoto: Boolean,
+  showSuggestCaption: Boolean,
+  isSuggestingCaption: Boolean,
+  onSuggestCaptionForPhoto: (JournalPhoto) -> Unit,
   onAddPhotoUris: (List<Uri>) -> Unit,
   onCreateCameraCapture: () -> Pair<File, Uri>,
   onCameraCaptured: (File, Uri, Boolean) -> Unit,
@@ -72,6 +81,7 @@ fun PhotoGallerySection(
   var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
   var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
   var previewPhoto by remember { mutableStateOf<JournalPhoto?>(null) }
+  var showCaptionPhotoChooser by remember { mutableStateOf(false) }
 
   val takePictureLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.TakePicture(),
@@ -154,9 +164,9 @@ fun PhotoGallerySection(
       }
     }
 
-    Row(
+    FlowRow(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.CenterVertically,
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       OutlinedButton(
         onClick = {
@@ -205,6 +215,37 @@ fun PhotoGallerySection(
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(text = stringResource(R.string.photos_take_photo))
+      }
+
+      if (showSuggestCaption && photos.isNotEmpty()) {
+        OutlinedButton(
+          onClick = {
+            if (photos.size == 1) {
+              onSuggestCaptionForPhoto(photos.first())
+            } else {
+              showCaptionPhotoChooser = true
+            }
+          },
+          enabled = !isProcessingPhoto && !isSuggestingCaption,
+          modifier = Modifier.testTag("suggest_caption_button"),
+        ) {
+          if (isSuggestingCaption) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(16.dp),
+              strokeWidth = 2.dp,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(text = stringResource(R.string.photos_suggesting_caption))
+          } else {
+            Icon(
+              imageVector = Icons.Outlined.AutoAwesome,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(text = stringResource(R.string.photos_suggest_caption))
+          }
+        }
       }
     }
 
@@ -302,5 +343,51 @@ fun PhotoGallerySection(
         }
       }
     }
+  }
+
+  if (showCaptionPhotoChooser && photos.size > 1) {
+    AlertDialog(
+      onDismissRequest = { showCaptionPhotoChooser = false },
+      title = { Text(text = stringResource(R.string.caption_choose_photo_title)) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text(
+            text = stringResource(R.string.caption_choose_photo_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            items(
+              items = photos,
+              key = { it.id },
+            ) { photo ->
+              AsyncImage(
+                model = File(photo.filePath),
+                contentDescription = stringResource(R.string.photos_attached_cd),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                  .size(80.dp)
+                  .clip(MaterialTheme.shapes.medium)
+                  .clickable {
+                    showCaptionPhotoChooser = false
+                    onSuggestCaptionForPhoto(photo)
+                  }
+                  .testTag("choose_caption_photo_${photo.id}"),
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {},
+      dismissButton = {
+        TextButton(onClick = { showCaptionPhotoChooser = false }) {
+          Text(text = stringResource(R.string.action_cancel))
+        }
+      },
+      modifier = Modifier.testTag("choose_caption_photo_dialog"),
+    )
   }
 }
