@@ -14,6 +14,9 @@ interface JournalPhotoDao {
   @Query("SELECT * FROM journal_photos WHERE entryId = :entryId AND isDeleted = 0 ORDER BY updatedAt ASC")
   fun observePhotosForEntry(entryId: String): Flow<List<JournalPhotoEntity>>
 
+  @Query("SELECT * FROM journal_photos")
+  suspend fun getAllPhotosIncludingDeleted(): List<JournalPhotoEntity>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertPhoto(photo: JournalPhotoEntity)
 

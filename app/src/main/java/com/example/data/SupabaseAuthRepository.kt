@@ -4,6 +4,7 @@ import com.example.BuildConfig
 import com.example.data.local.SessionStore
 import com.example.data.local.UserSession
 import com.example.data.remote.AuthCredentialsRequest
+import com.example.data.remote.RefreshTokenRequest
 import com.example.data.remote.SupabaseAuthApi
 import com.example.data.remote.SupabaseAuthResponse
 import com.example.data.remote.SupabaseErrorResponse
@@ -31,8 +32,8 @@ sealed interface AuthResult {
 class SupabaseAuthRepository(
   private val sessionStore: SessionStore,
 ) {
-  private val supabaseUrl: String = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
-  private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY.trim()
+  val supabaseUrl: String = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
+  val anonKey: String = BuildConfig.SUPABASE_ANON_KEY.trim()
 
   val isConfigured: Boolean =
     supabaseUrl.startsWith("https://") &&
@@ -42,8 +43,15 @@ class SupabaseAuthRepository(
 
   val session: Flow<UserSession?> = sessionStore.sessionFlow
 
-  private val moshi: Moshi by lazy {
+  val moshi: Moshi by lazy {
     Moshi.Builder().build()
+  }
+
+  val okHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .connectTimeout(15, TimeUnit.SECONDS)
+      .readTimeout(20, TimeUnit.SECONDS)
+      .build()
   }
 
   private val errorAdapter by lazy {
@@ -52,17 +60,43 @@ class SupabaseAuthRepository(
 
   private val api: SupabaseAuthApi? by lazy {
     if (!isConfigured) return@lazy null
-    val client = OkHttpClient.Builder()
-      .connectTimeout(15, TimeUnit.SECONDS)
-      .readTimeout(20, TimeUnit.SECONDS)
-      .build()
     Retrofit.Builder()
       .baseUrl("$supabaseUrl/")
-      .client(client)
+      .client(okHttpClient)
       .addConverterFactory(MoshiConverterFactory.create(moshi))
       .build()
       .create(SupabaseAuthApi::class.java)
   }
+
+  suspend fun getValidSession(forceRefresh: Boolean = false): UserSession? =
+    withContext(Dispatchers.IO) {
+      val current = sessionStore.sessionFlow.first() ?: return@withContext null
+      val nowSec = System.currentTimeMillis() / 1000L
+      val needsRefresh = forceRefresh || (nowSec + 60L >= current.expiresAtEpochSec)
+      if (!needsRefresh) return@withContext current
+
+      val authApi = api ?: return@withContext current
+      try {
+        val response = authApi.refreshToken(
+          apiKey = anonKey,
+          body = RefreshTokenRequest(refresh_token = current.refreshToken),
+        )
+        if (response.isSuccessful) {
+          val refreshed = response.body()?.toUserSession(fallbackEmail = current.email)
+          if (refreshed != null) {
+            sessionStore.saveSession(refreshed)
+            return@withContext refreshed
+          }
+        } else if (response.code() == 400 || response.code() == 401) {
+          return@withContext null
+        }
+        current
+      } catch (_: IOException) {
+        current
+      } catch (_: Exception) {
+        current
+      }
+    }
 
   suspend fun signUp(email: String, password: String): AuthResult = withContext(Dispatchers.IO) {
     val authApi = api ?: return@withContext AuthResult.NotConfigured

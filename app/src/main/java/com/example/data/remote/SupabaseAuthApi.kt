@@ -20,6 +20,13 @@ interface SupabaseAuthApi {
     @Body body: AuthCredentialsRequest,
   ): Response<SupabaseAuthResponse>
 
+  @POST("auth/v1/token")
+  suspend fun refreshToken(
+    @Header("apikey") apiKey: String,
+    @Query("grant_type") grantType: String = "refresh_token",
+    @Body body: RefreshTokenRequest,
+  ): Response<SupabaseAuthResponse>
+
   @POST("auth/v1/logout")
   suspend fun logout(
     @Header("apikey") apiKey: String,

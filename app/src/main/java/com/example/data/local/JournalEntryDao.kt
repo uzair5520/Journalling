@@ -14,8 +14,14 @@ interface JournalEntryDao {
   @Query("SELECT * FROM journal_entries WHERE id = :id AND isDeleted = 0 LIMIT 1")
   fun observeEntryById(id: String): Flow<JournalEntryEntity?>
 
+  @Query("SELECT * FROM journal_entries")
+  suspend fun getAllEntriesIncludingDeleted(): List<JournalEntryEntity>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertEntry(entry: JournalEntryEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertEntries(entries: List<JournalEntryEntity>)
 
   @Query("UPDATE journal_entries SET isDeleted = :isDeleted, updatedAt = :updatedAt WHERE id = :id")
   suspend fun setDeleted(id: String, isDeleted: Boolean, updatedAt: Long)

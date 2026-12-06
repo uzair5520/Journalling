@@ -7,9 +7,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.example.data.AiReflectRepository
 import com.example.data.AuthResult
 import com.example.data.JournalRepository
+import com.example.data.JournalSyncRepository
+import com.example.data.NetworkMonitor
 import com.example.data.SupabaseAuthRepository
+import com.example.data.SyncResult
 import com.example.data.local.PhotoStorageManager
 import com.example.data.local.UserSession
 import com.example.model.JournalEntry
@@ -24,6 +28,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -47,6 +54,9 @@ data class AuthUiState(
   val session: UserSession? = null,
   val isSupabaseConfigured: Boolean = false,
   val isLoading: Boolean = false,
+  val isSyncing: Boolean = false,
+  val lastSyncedAtMillis: Long? = null,
+  val syncStatusMessageRes: Int? = null,
   val inlineMessageRes: Int? = null,
   val inlineErrorText: String? = null,
 )
@@ -64,9 +74,21 @@ class JournalViewModel(
   private val repository: JournalRepository,
   private val photoStorage: PhotoStorageManager,
   private val authRepository: SupabaseAuthRepository,
+  private val syncRepository: JournalSyncRepository,
+  private val aiReflectRepository: AiReflectRepository,
+  private val networkMonitor: NetworkMonitor,
 ) : ViewModel() {
   private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
   val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+  val aiReflectEnabled: StateFlow<Boolean> = aiReflectRepository.aiReflectEnabled.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5_000),
+    initialValue = false,
+  )
+
+  private val _reflectQuestions = MutableStateFlow<List<String>?>(null)
+  val reflectQuestions: StateFlow<List<String>?> = _reflectQuestions.asStateFlow()
 
   private val _newEntryState = MutableStateFlow(NewEntryUiState())
   val newEntryState: StateFlow<NewEntryUiState> = _newEntryState.asStateFlow()
@@ -78,13 +100,25 @@ class JournalViewModel(
     AuthUiState(isSupabaseConfigured = authRepository.isConfigured),
   )
 
+  private data class SyncUiState(
+    val isSyncing: Boolean = false,
+    val statusMessageRes: Int? = null,
+  )
+
+  private val _syncUiState = MutableStateFlow(SyncUiState())
+
   val authUiState: StateFlow<AuthUiState> = combine(
     _authFormState,
     authRepository.session,
-  ) { form, session ->
+    syncRepository.lastSyncedAt,
+    _syncUiState,
+  ) { form, session, lastSyncedAt, syncUi ->
     form.copy(
       session = session,
       isSupabaseConfigured = authRepository.isConfigured,
+      isSyncing = syncUi.isSyncing,
+      lastSyncedAtMillis = lastSyncedAt,
+      syncStatusMessageRes = syncUi.statusMessageRes,
     )
   }.stateIn(
     scope = viewModelScope,
@@ -108,8 +142,35 @@ class JournalViewModel(
   private val _feedback = Channel<UiFeedback>(Channel.BUFFERED)
   val feedback: Flow<UiFeedback> = _feedback.receiveAsFlow()
 
+  init {
+    viewModelScope.launch {
+      combine(
+        authRepository.session.map { it?.userId },
+        networkMonitor.isOnline,
+      ) { userId, isOnline ->
+        userId != null && isOnline
+      }
+        .distinctUntilChanged()
+        .collect { shouldSync ->
+          if (shouldSync) {
+            syncNow(showFeedback = false)
+          }
+        }
+    }
+  }
+
   fun setThemeMode(mode: ThemeMode) {
     _themeMode.value = mode
+  }
+
+  fun setAiReflectEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      aiReflectRepository.setAiReflectEnabled(enabled)
+    }
+  }
+
+  fun dismissReflectSheet() {
+    _reflectQuestions.value = null
   }
 
   fun onAuthEmailChange(email: String) {
@@ -199,10 +260,46 @@ class JournalViewModel(
     viewModelScope.launch {
       _authFormState.update { it.copy(isLoading = true, inlineMessageRes = null, inlineErrorText = null) }
       authRepository.logOut()
+      _syncUiState.value = SyncUiState()
       _authFormState.update {
         it.copy(isLoading = false, passwordInput = "", inlineMessageRes = null, inlineErrorText = null)
       }
       _feedback.send(UiFeedback.Message(R.string.settings_account_logged_out))
+    }
+  }
+
+  fun syncNow(showFeedback: Boolean = true) {
+    viewModelScope.launch {
+      _syncUiState.update { it.copy(isSyncing = true, statusMessageRes = null) }
+      when (syncRepository.syncAll()) {
+        is SyncResult.Success -> {
+          _syncUiState.value = SyncUiState(isSyncing = false, statusMessageRes = null)
+          if (showFeedback) {
+            _feedback.send(UiFeedback.Message(R.string.settings_account_sync_success))
+          }
+        }
+        SyncResult.Offline -> {
+          _syncUiState.value = SyncUiState(
+            isSyncing = false,
+            statusMessageRes = R.string.settings_account_sync_offline,
+          )
+          if (showFeedback) {
+            _feedback.send(UiFeedback.Message(R.string.settings_account_sync_offline))
+          }
+        }
+        SyncResult.NotSignedIn, SyncResult.NotConfigured -> {
+          _syncUiState.value = SyncUiState(isSyncing = false, statusMessageRes = null)
+        }
+        SyncResult.Error -> {
+          _syncUiState.value = SyncUiState(
+            isSyncing = false,
+            statusMessageRes = R.string.settings_account_sync_error,
+          )
+          if (showFeedback) {
+            _feedback.send(UiFeedback.Message(R.string.settings_account_sync_error))
+          }
+        }
+      }
     }
   }
 
@@ -366,6 +463,9 @@ class JournalViewModel(
         hadError -> _feedback.send(UiFeedback.Message(R.string.photos_save_error))
         skippedForLimit -> _feedback.send(UiFeedback.Message(R.string.photos_limit_reached))
       }
+      if (toProcess.isNotEmpty() && !hadError) {
+        triggerSilentSyncIfSignedIn()
+      }
     }
   }
 
@@ -399,6 +499,7 @@ class JournalViewModel(
             isDeleted = false,
           ),
         )
+        triggerSilentSyncIfSignedIn()
       } catch (_: Exception) {
         _feedback.send(UiFeedback.Message(R.string.photos_save_error))
       } finally {
@@ -412,6 +513,7 @@ class JournalViewModel(
     viewModelScope.launch {
       try {
         repository.softDeletePhoto(photoId, System.currentTimeMillis())
+        triggerSilentSyncIfSignedIn()
       } catch (_: Exception) {
         _feedback.send(UiFeedback.Error)
       }
@@ -446,6 +548,8 @@ class JournalViewModel(
           dateMillis = System.currentTimeMillis(),
         )
         _feedback.send(UiFeedback.Saved)
+        triggerSilentSyncIfSignedIn()
+        requestAiReflectionIfEnabled(entry)
       } catch (_: Exception) {
         _feedback.send(UiFeedback.Error)
       }
@@ -479,6 +583,7 @@ class JournalViewModel(
         repository.saveEntry(updated)
         _feedback.send(UiFeedback.Updated)
         onSuccess()
+        triggerSilentSyncIfSignedIn()
       } catch (_: Exception) {
         _feedback.send(UiFeedback.Error)
       }
@@ -490,6 +595,7 @@ class JournalViewModel(
       try {
         repository.softDeleteEntry(entry.id, System.currentTimeMillis())
         _feedback.send(UiFeedback.Deleted(entry.id))
+        triggerSilentSyncIfSignedIn()
       } catch (_: Exception) {
         _feedback.send(UiFeedback.Error)
       }
@@ -500,9 +606,31 @@ class JournalViewModel(
     viewModelScope.launch {
       try {
         repository.restoreEntry(entryId, System.currentTimeMillis())
+        triggerSilentSyncIfSignedIn()
       } catch (_: Exception) {
         _feedback.send(UiFeedback.Error)
       }
+    }
+  }
+
+  private fun requestAiReflectionIfEnabled(entry: JournalEntry) {
+    if (!aiReflectEnabled.value) return
+    if (entry.title.isBlank() && entry.body.isBlank()) return
+
+    viewModelScope.launch {
+      val isOnline = runCatching { networkMonitor.isOnline.first() }.getOrDefault(false)
+      if (!isOnline) return@launch
+
+      val questions = aiReflectRepository.generateQuestions(entry)
+      if (questions.isNotEmpty()) {
+        _reflectQuestions.value = questions
+      }
+    }
+  }
+
+  private fun triggerSilentSyncIfSignedIn() {
+    if (authUiState.value.session != null) {
+      syncNow(showFeedback = false)
     }
   }
 
@@ -511,11 +639,21 @@ class JournalViewModel(
       repository: JournalRepository,
       photoStorage: PhotoStorageManager,
       authRepository: SupabaseAuthRepository,
+      syncRepository: JournalSyncRepository,
+      aiReflectRepository: AiReflectRepository,
+      networkMonitor: NetworkMonitor,
     ): ViewModelProvider.Factory =
       object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-          return JournalViewModel(repository, photoStorage, authRepository) as T
+          return JournalViewModel(
+            repository = repository,
+            photoStorage = photoStorage,
+            authRepository = authRepository,
+            syncRepository = syncRepository,
+            aiReflectRepository = aiReflectRepository,
+            networkMonitor = networkMonitor,
+          ) as T
         }
       }
   }

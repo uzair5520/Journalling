@@ -38,6 +38,7 @@ import com.example.R
 import com.example.model.JournalEntry
 import com.example.model.JournalPhoto
 import com.example.model.Mood
+import com.example.ui.components.ReflectBottomSheet
 import com.example.ui.navigation.JournalDestination
 import com.example.ui.screens.EntriesScreen
 import com.example.ui.screens.EntryDetailScreen
@@ -51,12 +52,17 @@ import java.io.File
 fun JournalApp(
   themeMode: ThemeMode,
   onThemeModeChange: (ThemeMode) -> Unit,
+  aiReflectEnabled: Boolean,
+  onAiReflectEnabledChange: (Boolean) -> Unit,
+  reflectQuestions: List<String>?,
+  onDismissReflectSheet: () -> Unit,
   authState: AuthUiState,
   onAuthEmailChange: (String) -> Unit,
   onAuthPasswordChange: (String) -> Unit,
   onLogInClick: () -> Unit,
   onSignUpClick: () -> Unit,
   onLogOutClick: () -> Unit,
+  onSyncNowClick: () -> Unit,
   entries: List<JournalEntry>,
   photosByEntry: Map<String, List<JournalPhoto>>,
   newEntryState: NewEntryUiState,
@@ -165,12 +171,15 @@ fun JournalApp(
             selectedEntryId = selectedEntryId,
             themeMode = themeMode,
             onThemeModeChange = onThemeModeChange,
+            aiReflectEnabled = aiReflectEnabled,
+            onAiReflectEnabledChange = onAiReflectEnabledChange,
             authState = authState,
             onAuthEmailChange = onAuthEmailChange,
             onAuthPasswordChange = onAuthPasswordChange,
             onLogInClick = onLogInClick,
             onSignUpClick = onSignUpClick,
             onLogOutClick = onLogOutClick,
+            onSyncNowClick = onSyncNowClick,
             entries = entries,
             photosByEntry = photosByEntry,
             newEntryState = newEntryState,
@@ -232,12 +241,15 @@ fun JournalApp(
           selectedEntryId = selectedEntryId,
           themeMode = themeMode,
           onThemeModeChange = onThemeModeChange,
+          aiReflectEnabled = aiReflectEnabled,
+          onAiReflectEnabledChange = onAiReflectEnabledChange,
           authState = authState,
           onAuthEmailChange = onAuthEmailChange,
           onAuthPasswordChange = onAuthPasswordChange,
           onLogInClick = onLogInClick,
           onSignUpClick = onSignUpClick,
           onLogOutClick = onLogOutClick,
+          onSyncNowClick = onSyncNowClick,
           entries = entries,
           photosByEntry = photosByEntry,
           newEntryState = newEntryState,
@@ -266,6 +278,13 @@ fun JournalApp(
       }
     }
   }
+
+  if (!reflectQuestions.isNullOrEmpty()) {
+    ReflectBottomSheet(
+      questions = reflectQuestions,
+      onDismiss = onDismissReflectSheet,
+    )
+  }
 }
 
 @Composable
@@ -274,12 +293,15 @@ private fun JournalScreenContent(
   selectedEntryId: String?,
   themeMode: ThemeMode,
   onThemeModeChange: (ThemeMode) -> Unit,
+  aiReflectEnabled: Boolean,
+  onAiReflectEnabledChange: (Boolean) -> Unit,
   authState: AuthUiState,
   onAuthEmailChange: (String) -> Unit,
   onAuthPasswordChange: (String) -> Unit,
   onLogInClick: () -> Unit,
   onSignUpClick: () -> Unit,
   onLogOutClick: () -> Unit,
+  onSyncNowClick: () -> Unit,
   entries: List<JournalEntry>,
   photosByEntry: Map<String, List<JournalPhoto>>,
   newEntryState: NewEntryUiState,
@@ -350,12 +372,15 @@ private fun JournalScreenContent(
         JournalDestination.Settings -> SettingsScreen(
           themeMode = themeMode,
           onThemeModeChange = onThemeModeChange,
+          aiReflectEnabled = aiReflectEnabled,
+          onAiReflectEnabledChange = onAiReflectEnabledChange,
           authState = authState,
           onAuthEmailChange = onAuthEmailChange,
           onAuthPasswordChange = onAuthPasswordChange,
           onLogInClick = onLogInClick,
           onSignUpClick = onSignUpClick,
           onLogOutClick = onLogOutClick,
+          onSyncNowClick = onSyncNowClick,
         )
       }
     }

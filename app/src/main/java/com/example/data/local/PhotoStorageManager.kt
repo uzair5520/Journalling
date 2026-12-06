@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -21,6 +22,38 @@ class PhotoStorageManager(private val context: Context) {
 
   private val tempCameraDir: File
     get() = File(context.cacheDir, "camera_temp").apply { mkdirs() }
+
+  fun localPhotoFile(photoId: String): File = File(photosDir, "$photoId.jpg")
+
+  fun localPhotoPath(photoId: String): String = localPhotoFile(photoId).absolutePath
+
+  fun hasLocalPhoto(path: String): Boolean {
+    val file = File(path)
+    return file.exists() && file.length() > 0L
+  }
+
+  suspend fun writeStreamToPhoto(photoId: String, inputStream: InputStream): String =
+    withContext(Dispatchers.IO) {
+      val destFile = localPhotoFile(photoId)
+      val tempFile = File(photosDir, "$photoId.tmp")
+      try {
+        FileOutputStream(tempFile).use { output ->
+          inputStream.copyTo(output)
+          output.fd.sync()
+        }
+        if (destFile.exists()) {
+          destFile.delete()
+        }
+        if (!tempFile.renameTo(destFile)) {
+          tempFile.copyTo(destFile, overwrite = true)
+          tempFile.delete()
+        }
+        destFile.absolutePath
+      } catch (e: Exception) {
+        runCatching { tempFile.delete() }
+        throw e
+      }
+    }
 
   fun createTempCameraCapture(): Pair<File, Uri> {
     val tempFile = File(tempCameraDir, "capture_${UUID.randomUUID()}.jpg")
@@ -67,7 +100,7 @@ class PhotoStorageManager(private val context: Context) {
       orientedBitmap.recycle()
     }
 
-    val destFile = File(photosDir, "$photoId.jpg")
+    val destFile = localPhotoFile(photoId)
     try {
       FileOutputStream(destFile).use { out ->
         if (!finalBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) {

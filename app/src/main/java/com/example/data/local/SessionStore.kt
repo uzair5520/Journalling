@@ -3,6 +3,7 @@ package com.example.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -47,6 +48,14 @@ class SessionStore(private val context: Context) {
     }
   }
 
+  val lastSyncedAtFlow: Flow<Long?> = context.sessionDataStore.data.map { prefs ->
+    prefs[KEY_LAST_SYNCED_AT]
+  }
+
+  val aiReflectEnabledFlow: Flow<Boolean> = context.sessionDataStore.data.map { prefs ->
+    prefs[KEY_AI_REFLECT_ENABLED] ?: false
+  }
+
   suspend fun saveSession(session: UserSession) {
     context.sessionDataStore.edit { prefs ->
       prefs[KEY_USER_ID] = session.userId
@@ -57,9 +66,26 @@ class SessionStore(private val context: Context) {
     }
   }
 
+  suspend fun saveLastSyncedAt(timestampMillis: Long) {
+    context.sessionDataStore.edit { prefs ->
+      prefs[KEY_LAST_SYNCED_AT] = timestampMillis
+    }
+  }
+
+  suspend fun setAiReflectEnabled(enabled: Boolean) {
+    context.sessionDataStore.edit { prefs ->
+      prefs[KEY_AI_REFLECT_ENABLED] = enabled
+    }
+  }
+
   suspend fun clearSession() {
     context.sessionDataStore.edit { prefs ->
-      prefs.clear()
+      prefs.remove(KEY_USER_ID)
+      prefs.remove(KEY_USER_EMAIL)
+      prefs.remove(KEY_ACCESS_TOKEN)
+      prefs.remove(KEY_REFRESH_TOKEN)
+      prefs.remove(KEY_EXPIRES_AT)
+      prefs.remove(KEY_LAST_SYNCED_AT)
     }
   }
 
@@ -69,5 +95,7 @@ class SessionStore(private val context: Context) {
     val KEY_ACCESS_TOKEN = stringPreferencesKey("access_token")
     val KEY_REFRESH_TOKEN = stringPreferencesKey("refresh_token")
     val KEY_EXPIRES_AT = longPreferencesKey("expires_at")
+    val KEY_LAST_SYNCED_AT = longPreferencesKey("last_synced_at")
+    val KEY_AI_REFLECT_ENABLED = booleanPreferencesKey("ai_reflect_enabled")
   }
 }

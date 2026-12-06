@@ -10,15 +10,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -34,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,18 +55,24 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.AuthUiState
 import com.example.ui.theme.ThemeMode
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
   themeMode: ThemeMode,
   onThemeModeChange: (ThemeMode) -> Unit,
+  aiReflectEnabled: Boolean,
+  onAiReflectEnabledChange: (Boolean) -> Unit,
   authState: AuthUiState,
   onAuthEmailChange: (String) -> Unit,
   onAuthPasswordChange: (String) -> Unit,
   onLogInClick: () -> Unit,
   onSignUpClick: () -> Unit,
   onLogOutClick: () -> Unit,
+  onSyncNowClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var passwordVisible by remember { mutableStateOf(false) }
@@ -202,26 +212,77 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("account_signed_in_email"),
                   )
+                  val lastSyncedText = if (authState.isSyncing) {
+                    stringResource(R.string.settings_account_syncing)
+                  } else {
+                    val formattedTime = authState.lastSyncedAtMillis?.let { millis ->
+                      SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(millis))
+                    } ?: stringResource(R.string.settings_account_last_synced_never)
+                    stringResource(R.string.settings_account_last_synced, formattedTime)
+                  }
                   Text(
-                    text = stringResource(R.string.settings_account_sync_note),
+                    text = lastSyncedText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("account_last_synced"),
                   )
                 }
               }
 
-              OutlinedButton(
-                onClick = onLogOutClick,
-                enabled = !authState.isLoading,
-                modifier = Modifier.testTag("logout_button"),
+              val syncStatusRes = authState.syncStatusMessageRes
+              if (syncStatusRes != null) {
+                Text(
+                  text = stringResource(syncStatusRes),
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.tertiary,
+                  modifier = Modifier.testTag("account_sync_status"),
+                )
+              }
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                if (authState.isLoading) {
-                  CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                  )
-                } else {
-                  Text(text = stringResource(R.string.settings_account_logout))
+                Button(
+                  onClick = onSyncNowClick,
+                  enabled = !authState.isSyncing && !authState.isLoading,
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("sync_now_button"),
+                ) {
+                  if (authState.isSyncing) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(16.dp),
+                      strokeWidth = 2.dp,
+                      color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                  } else {
+                    Icon(
+                      imageVector = Icons.Outlined.Sync,
+                      contentDescription = null,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = stringResource(R.string.settings_account_sync_now))
+                  }
+                }
+
+                OutlinedButton(
+                  onClick = onLogOutClick,
+                  enabled = !authState.isLoading && !authState.isSyncing,
+                  modifier = Modifier
+                    .weight(1f)
+                    .testTag("logout_button"),
+                ) {
+                  if (authState.isLoading) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(16.dp),
+                      strokeWidth = 2.dp,
+                    )
+                  } else {
+                    Text(text = stringResource(R.string.settings_account_logout))
+                  }
                 }
               }
             } else {
@@ -341,6 +402,69 @@ fun SettingsScreen(
                 }
               }
             }
+          }
+        }
+      }
+
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = stringResource(R.string.settings_section_ai_reflect),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+        )
+
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+          ),
+          shape = MaterialTheme.shapes.medium,
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+              )
+              Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Text(
+                  text = stringResource(R.string.settings_ai_reflect_title),
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = stringResource(R.string.settings_ai_reflect_description),
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = aiReflectEnabled,
+                onCheckedChange = onAiReflectEnabledChange,
+                modifier = Modifier.testTag("ai_reflect_toggle"),
+              )
+            }
+
+            Text(
+              text = stringResource(R.string.settings_ai_reflect_privacy_note),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.testTag("ai_reflect_privacy_note"),
+            )
           }
         }
       }

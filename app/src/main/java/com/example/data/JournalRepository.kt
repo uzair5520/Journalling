@@ -34,6 +34,24 @@ class JournalRepository(
       entities.map { it.toDomain() }
     }
 
+  suspend fun getAllEntriesForSync(): List<JournalEntry> =
+    entryDao.getAllEntriesIncludingDeleted().map { it.toDomain() }
+
+  suspend fun upsertSyncedEntries(entries: List<JournalEntry>) {
+    if (entries.isNotEmpty()) {
+      entryDao.upsertEntries(entries.map { it.toEntity() })
+    }
+  }
+
+  suspend fun getAllPhotosForSync(): List<JournalPhoto> =
+    photoDao.getAllPhotosIncludingDeleted().map { it.toDomain() }
+
+  suspend fun upsertSyncedPhotos(photos: List<JournalPhoto>) {
+    if (photos.isNotEmpty()) {
+      photoDao.upsertPhotos(photos.map { it.toEntity() })
+    }
+  }
+
   suspend fun saveEntryWithPhotos(entry: JournalEntry, photos: List<JournalPhoto>) {
     database.withTransaction {
       entryDao.upsertEntry(entry.toEntity())

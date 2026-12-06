@@ -9,6 +9,11 @@ data class AuthCredentialsRequest(
 )
 
 @JsonClass(generateAdapter = true)
+data class RefreshTokenRequest(
+  val refresh_token: String,
+)
+
+@JsonClass(generateAdapter = true)
 data class SupabaseUserDto(
   val id: String,
   val email: String? = null,
@@ -31,3 +36,26 @@ data class SupabaseErrorResponse(
   val error_description: String? = null,
   val error: String? = null,
 )
+
+@JsonClass(generateAdapter = true)
+data class RemoteJournalEntryDto(
+  val id: String,
+  val user_id: String,
+  val title: String,
+  val body: String,
+  val date_millis: Long,
+  val updated_at: Long,
+  val mood: String,
+  val is_deleted: Boolean,
+)
+
+@JsonClass(generateAdapter = true)
+data class RemoteJournalPhotoDto(
+  val id: String,
+  val user_id: String,
+  val entry_id: String,
+  val file_path: String,
+  val updated_at: Long,
+  val is_deleted: Boolean,
+)
+
