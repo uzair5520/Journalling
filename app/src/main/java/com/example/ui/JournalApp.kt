@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.JournalEntry
+import com.example.model.JournalPhoto
 import com.example.model.Mood
 import com.example.ui.navigation.JournalDestination
 import com.example.ui.screens.EntriesScreen
@@ -43,20 +45,32 @@ import com.example.ui.screens.NewEntryScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
+import java.io.File
 
 @Composable
 fun JournalApp(
   themeMode: ThemeMode,
   onThemeModeChange: (ThemeMode) -> Unit,
   entries: List<JournalEntry>,
+  photosByEntry: Map<String, List<JournalPhoto>>,
   newEntryState: NewEntryUiState,
+  isProcessingDetailPhoto: Boolean,
   feedbackFlow: Flow<UiFeedback>,
   observeEntry: (String) -> Flow<JournalEntry?>,
+  observePhotosForEntry: (String) -> Flow<List<JournalPhoto>>,
   onTitleChange: (String) -> Unit,
   onBodyChange: (String) -> Unit,
   onMoodSelected: (Mood) -> Unit,
+  onAddDraftPhotos: (List<Uri>) -> Unit,
+  onCreateCameraCapture: () -> Pair<File, Uri>,
+  onDraftCameraCaptured: (File, Uri, Boolean) -> Unit,
+  onRemoveDraftPhoto: (JournalPhoto) -> Unit,
+  onAddEntryPhotos: (String, Int, List<Uri>) -> Unit,
+  onEntryCameraCaptured: (String, Int, File, Uri, Boolean) -> Unit,
+  onRemoveEntryPhoto: (JournalPhoto) -> Unit,
+  onShowMessage: (Int) -> Unit,
   onSaveEntry: () -> Unit,
-  onUpdateEntry: (JournalEntry, String, String, Mood, () -> Unit) -> Unit,
+  onUpdateEntry: (JournalEntry, String, String, Mood, Boolean, () -> Unit) -> Unit,
   onDeleteEntry: (JournalEntry) -> Unit,
   onRestoreEntry: (String) -> Unit,
   modifier: Modifier = Modifier,
@@ -83,6 +97,8 @@ fun JournalApp(
           snackbarHostState.showSnackbar(context.getString(R.string.new_entry_empty_error))
         UiFeedback.Error ->
           snackbarHostState.showSnackbar(context.getString(R.string.new_entry_save_error))
+        is UiFeedback.Message ->
+          snackbarHostState.showSnackbar(context.getString(feedback.messageRes))
         is UiFeedback.Deleted -> {
           val result = snackbarHostState.showSnackbar(
             message = context.getString(R.string.entry_deleted_message),
@@ -144,11 +160,22 @@ fun JournalApp(
             themeMode = themeMode,
             onThemeModeChange = onThemeModeChange,
             entries = entries,
+            photosByEntry = photosByEntry,
             newEntryState = newEntryState,
+            isProcessingDetailPhoto = isProcessingDetailPhoto,
             observeEntry = observeEntry,
+            observePhotosForEntry = observePhotosForEntry,
             onTitleChange = onTitleChange,
             onBodyChange = onBodyChange,
             onMoodSelected = onMoodSelected,
+            onAddDraftPhotos = onAddDraftPhotos,
+            onCreateCameraCapture = onCreateCameraCapture,
+            onDraftCameraCaptured = onDraftCameraCaptured,
+            onRemoveDraftPhoto = onRemoveDraftPhoto,
+            onAddEntryPhotos = onAddEntryPhotos,
+            onEntryCameraCaptured = onEntryCameraCaptured,
+            onRemoveEntryPhoto = onRemoveEntryPhoto,
+            onShowMessage = onShowMessage,
             onSaveClick = onSaveEntry,
             onUpdateEntry = onUpdateEntry,
             onDeleteEntry = onDeleteEntry,
@@ -194,11 +221,22 @@ fun JournalApp(
           themeMode = themeMode,
           onThemeModeChange = onThemeModeChange,
           entries = entries,
+          photosByEntry = photosByEntry,
           newEntryState = newEntryState,
+          isProcessingDetailPhoto = isProcessingDetailPhoto,
           observeEntry = observeEntry,
+          observePhotosForEntry = observePhotosForEntry,
           onTitleChange = onTitleChange,
           onBodyChange = onBodyChange,
           onMoodSelected = onMoodSelected,
+          onAddDraftPhotos = onAddDraftPhotos,
+          onCreateCameraCapture = onCreateCameraCapture,
+          onDraftCameraCaptured = onDraftCameraCaptured,
+          onRemoveDraftPhoto = onRemoveDraftPhoto,
+          onAddEntryPhotos = onAddEntryPhotos,
+          onEntryCameraCaptured = onEntryCameraCaptured,
+          onRemoveEntryPhoto = onRemoveEntryPhoto,
+          onShowMessage = onShowMessage,
           onSaveClick = onSaveEntry,
           onUpdateEntry = onUpdateEntry,
           onDeleteEntry = onDeleteEntry,
@@ -219,13 +257,24 @@ private fun JournalScreenContent(
   themeMode: ThemeMode,
   onThemeModeChange: (ThemeMode) -> Unit,
   entries: List<JournalEntry>,
+  photosByEntry: Map<String, List<JournalPhoto>>,
   newEntryState: NewEntryUiState,
+  isProcessingDetailPhoto: Boolean,
   observeEntry: (String) -> Flow<JournalEntry?>,
+  observePhotosForEntry: (String) -> Flow<List<JournalPhoto>>,
   onTitleChange: (String) -> Unit,
   onBodyChange: (String) -> Unit,
   onMoodSelected: (Mood) -> Unit,
+  onAddDraftPhotos: (List<Uri>) -> Unit,
+  onCreateCameraCapture: () -> Pair<File, Uri>,
+  onDraftCameraCaptured: (File, Uri, Boolean) -> Unit,
+  onRemoveDraftPhoto: (JournalPhoto) -> Unit,
+  onAddEntryPhotos: (String, Int, List<Uri>) -> Unit,
+  onEntryCameraCaptured: (String, Int, File, Uri, Boolean) -> Unit,
+  onRemoveEntryPhoto: (JournalPhoto) -> Unit,
+  onShowMessage: (Int) -> Unit,
   onSaveClick: () -> Unit,
-  onUpdateEntry: (JournalEntry, String, String, Mood, () -> Unit) -> Unit,
+  onUpdateEntry: (JournalEntry, String, String, Mood, Boolean, () -> Unit) -> Unit,
   onDeleteEntry: (JournalEntry) -> Unit,
   onEntryClick: (String) -> Unit,
   onCloseDetail: () -> Unit,
@@ -235,19 +284,29 @@ private fun JournalScreenContent(
   Box(modifier = modifier.fillMaxSize()) {
     if (selectedEntryId != null) {
       val entryFlow = remember(selectedEntryId) { observeEntry(selectedEntryId) }
+      val photosFlow = remember(selectedEntryId) { observePhotosForEntry(selectedEntryId) }
       val entry by entryFlow.collectAsStateWithLifecycle(initialValue = null)
+      val entryPhotos by photosFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
       EntryDetailScreen(
         entry = entry,
+        photos = entryPhotos,
+        isProcessingPhoto = isProcessingDetailPhoto,
         onBackClick = onCloseDetail,
-        onSaveClick = { original, title, body, mood ->
-          onUpdateEntry(original, title, body, mood, onCloseDetail)
+        onAddPhotos = onAddEntryPhotos,
+        onCreateCameraCapture = onCreateCameraCapture,
+        onCameraCaptured = onEntryCameraCaptured,
+        onRemovePhoto = onRemoveEntryPhoto,
+        onShowMessage = onShowMessage,
+        onSaveClick = { original, title, body, mood, hasPhotos ->
+          onUpdateEntry(original, title, body, mood, hasPhotos, onCloseDetail)
         },
       )
     } else {
       when (currentTab) {
         JournalDestination.Entries -> EntriesScreen(
           entries = entries,
+          photosByEntry = photosByEntry,
           onEntryClick = onEntryClick,
           onDeleteEntry = onDeleteEntry,
           onNavigateToNewEntry = onNavigateToNewEntry,
@@ -257,6 +316,11 @@ private fun JournalScreenContent(
           onTitleChange = onTitleChange,
           onBodyChange = onBodyChange,
           onMoodSelected = onMoodSelected,
+          onAddPhotos = onAddDraftPhotos,
+          onCreateCameraCapture = onCreateCameraCapture,
+          onCameraCaptured = onDraftCameraCaptured,
+          onRemovePhoto = onRemoveDraftPhoto,
+          onShowMessage = onShowMessage,
           onSaveClick = onSaveClick,
         )
         JournalDestination.Settings -> SettingsScreen(

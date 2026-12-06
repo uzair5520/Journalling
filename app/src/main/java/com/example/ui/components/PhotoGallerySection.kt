@@ -1,0 +1,306 @@
+package com.example.ui.components
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.model.JournalPhoto
+import com.example.model.MAX_PHOTOS_PER_ENTRY
+import java.io.File
+
+@Composable
+fun PhotoGallerySection(
+  photos: List<JournalPhoto>,
+  isProcessingPhoto: Boolean,
+  onAddPhotoUris: (List<Uri>) -> Unit,
+  onCreateCameraCapture: () -> Pair<File, Uri>,
+  onCameraCaptured: (File, Uri, Boolean) -> Unit,
+  onRemovePhoto: (JournalPhoto) -> Unit,
+  onShowMessage: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+  var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+  var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
+  var previewPhoto by remember { mutableStateOf<JournalPhoto?>(null) }
+
+  val takePictureLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.TakePicture(),
+  ) { success ->
+    val path = pendingCameraPath
+    val uriStr = pendingCameraUriString
+    pendingCameraPath = null
+    pendingCameraUriString = null
+    if (path != null && uriStr != null) {
+      onCameraCaptured(File(path), Uri.parse(uriStr), success)
+    }
+  }
+
+  val launchCamera: () -> Unit = {
+    if (photos.size >= MAX_PHOTOS_PER_ENTRY) {
+      onShowMessage(R.string.photos_limit_reached)
+    } else {
+      val (tempFile, tempUri) = onCreateCameraCapture()
+      pendingCameraPath = tempFile.absolutePath
+      pendingCameraUriString = tempUri.toString()
+      try {
+        takePictureLauncher.launch(tempUri)
+      } catch (_: ActivityNotFoundException) {
+        pendingCameraPath = null
+        pendingCameraUriString = null
+        onCameraCaptured(tempFile, Uri.EMPTY, false)
+        onShowMessage(R.string.photos_camera_unavailable)
+      }
+    }
+  }
+
+  val cameraPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission(),
+  ) { granted ->
+    if (granted) {
+      launchCamera()
+    } else {
+      onShowMessage(R.string.photos_camera_permission_denied)
+    }
+  }
+
+  val singlePhotoPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.PickVisualMedia(),
+  ) { uri ->
+    if (uri != null) {
+      onAddPhotoUris(listOf(uri))
+    }
+  }
+
+  val multiPhotoPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS_PER_ENTRY),
+  ) { uris ->
+    if (uris.isNotEmpty()) {
+      onAddPhotoUris(uris)
+    }
+  }
+
+  val canAddMore = photos.size < MAX_PHOTOS_PER_ENTRY && !isProcessingPhoto
+
+  Column(
+    modifier = modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = stringResource(R.string.photos_section_label, photos.size, MAX_PHOTOS_PER_ENTRY),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      if (isProcessingPhoto) {
+        CircularProgressIndicator(
+          modifier = Modifier.size(18.dp),
+          strokeWidth = 2.dp,
+        )
+      }
+    }
+
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      OutlinedButton(
+        onClick = {
+          val remaining = MAX_PHOTOS_PER_ENTRY - photos.size
+          when {
+            remaining <= 0 -> onShowMessage(R.string.photos_limit_reached)
+            remaining == 1 -> singlePhotoPicker.launch(
+              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+            else -> multiPhotoPicker.launch(
+              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+          }
+        },
+        enabled = canAddMore,
+        modifier = Modifier.testTag("add_photo_gallery_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.PhotoLibrary,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(text = stringResource(R.string.photos_add_gallery))
+      }
+
+      OutlinedButton(
+        onClick = {
+          val hasPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+          ) == PackageManager.PERMISSION_GRANTED
+          if (hasPermission) {
+            launchCamera()
+          } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+          }
+        },
+        enabled = canAddMore,
+        modifier = Modifier.testTag("add_photo_camera_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.PhotoCamera,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(text = stringResource(R.string.photos_take_photo))
+      }
+    }
+
+    if (photos.isNotEmpty()) {
+      LazyRow(
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("photo_gallery_row"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        items(
+          items = photos,
+          key = { it.id },
+        ) { photo ->
+          Box(
+            modifier = Modifier
+              .size(112.dp)
+              .clip(MaterialTheme.shapes.medium)
+              .background(MaterialTheme.colorScheme.surfaceVariant)
+              .clickable { previewPhoto = photo }
+              .testTag("photo_thumbnail_${photo.id}"),
+          ) {
+            AsyncImage(
+              model = File(photo.filePath),
+              contentDescription = stringResource(R.string.photos_attached_cd),
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize(),
+            )
+
+            IconButton(
+              onClick = { onRemovePhoto(photo) },
+              modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(48.dp)
+                .padding(6.dp)
+                .testTag("remove_photo_${photo.id}"),
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(26.dp)
+                  .clip(CircleShape)
+                  .background(Color.Black.copy(alpha = 0.65f)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Close,
+                  contentDescription = stringResource(R.string.photos_remove_cd),
+                  tint = Color.White,
+                  modifier = Modifier.size(16.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  val activePreview = previewPhoto
+  if (activePreview != null) {
+    Dialog(
+      onDismissRequest = { previewPhoto = null },
+      properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+      Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color.Black,
+      ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+          AsyncImage(
+            model = File(activePreview.filePath),
+            contentDescription = stringResource(R.string.photos_attached_cd),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+              .fillMaxSize()
+              .clickable { previewPhoto = null },
+          )
+
+          IconButton(
+            onClick = { previewPhoto = null },
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .padding(16.dp)
+              .size(48.dp)
+              .clip(CircleShape)
+              .background(Color.Black.copy(alpha = 0.6f))
+              .testTag("close_photo_preview_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Close,
+              contentDescription = stringResource(R.string.photos_close_preview_cd),
+              tint = Color.White,
+            )
+          }
+        }
+      }
+    }
+  }
+}

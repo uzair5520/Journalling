@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -37,8 +38,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.JournalPhoto
 import com.example.model.Mood
 import com.example.ui.NewEntryUiState
+import com.example.ui.components.PhotoGallerySection
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -50,6 +54,11 @@ fun NewEntryScreen(
   onTitleChange: (String) -> Unit,
   onBodyChange: (String) -> Unit,
   onMoodSelected: (Mood) -> Unit,
+  onAddPhotos: (List<Uri>) -> Unit,
+  onCreateCameraCapture: () -> Pair<File, Uri>,
+  onCameraCaptured: (File, Uri, Boolean) -> Unit,
+  onRemovePhoto: (JournalPhoto) -> Unit,
+  onShowMessage: (Int) -> Unit,
   onSaveClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -94,6 +103,7 @@ fun NewEntryScreen(
 
         Button(
           onClick = onSaveClick,
+          enabled = !uiState.isProcessingPhoto,
           modifier = Modifier.testTag("save_entry_button"),
         ) {
           Icon(
@@ -162,6 +172,16 @@ fun NewEntryScreen(
         }
       }
 
+      PhotoGallerySection(
+        photos = uiState.photos,
+        isProcessingPhoto = uiState.isProcessingPhoto,
+        onAddPhotoUris = onAddPhotos,
+        onCreateCameraCapture = onCreateCameraCapture,
+        onCameraCaptured = onCameraCaptured,
+        onRemovePhoto = onRemovePhoto,
+        onShowMessage = onShowMessage,
+      )
+
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
       TextField(
@@ -200,7 +220,7 @@ fun NewEntryScreen(
         colors = transparentFieldColors,
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(min = 240.dp)
+          .heightIn(min = 200.dp)
           .testTag("entry_body_input"),
       )
 

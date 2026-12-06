@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -35,13 +36,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.JournalEntry
+import com.example.model.JournalPhoto
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -49,6 +55,7 @@ import java.util.Locale
 @Composable
 fun EntriesScreen(
   entries: List<JournalEntry>,
+  photosByEntry: Map<String, List<JournalPhoto>>,
   onEntryClick: (String) -> Unit,
   onDeleteEntry: (JournalEntry) -> Unit,
   onNavigateToNewEntry: () -> Unit,
@@ -160,9 +167,11 @@ fun EntriesScreen(
           items = entries,
           key = { it.id },
         ) { entry ->
+          val entryPhotos = photosByEntry[entry.id].orEmpty()
           key(entry.id, entry.updatedAt) {
             SwipeableEntryItem(
               entry = entry,
+              photos = entryPhotos,
               onClick = { onEntryClick(entry.id) },
               onDelete = { onDeleteEntry(entry) },
             )
@@ -176,6 +185,7 @@ fun EntriesScreen(
 @Composable
 private fun SwipeableEntryItem(
   entry: JournalEntry,
+  photos: List<JournalPhoto>,
   onClick: () -> Unit,
   onDelete: () -> Unit,
 ) {
@@ -213,6 +223,7 @@ private fun SwipeableEntryItem(
   ) {
     EntryCard(
       entry = entry,
+      photos = photos,
       onClick = onClick,
     )
   }
@@ -221,6 +232,7 @@ private fun SwipeableEntryItem(
 @Composable
 private fun EntryCard(
   entry: JournalEntry,
+  photos: List<JournalPhoto>,
   onClick: () -> Unit,
 ) {
   val formattedDate = remember(entry.dateMillis) {
@@ -293,6 +305,33 @@ private fun EntryCard(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 3,
           overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      if (photos.isNotEmpty()) {
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.padding(top = 4.dp),
+        ) {
+          items(
+            items = photos,
+            key = { it.id },
+          ) { photo ->
+            AsyncImage(
+              model = File(photo.filePath),
+              contentDescription = stringResource(R.string.photos_attached_cd),
+              contentScale = ContentScale.Crop,
+              modifier = Modifier
+                .size(56.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+          }
+        }
+        Text(
+          text = pluralStringResource(R.plurals.entries_photo_count, photos.size, photos.size),
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
     }

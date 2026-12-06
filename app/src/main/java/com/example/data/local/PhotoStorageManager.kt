@@ -1,0 +1,136 @@
+package com.example.data.local
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.net.Uri
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+class PhotoStorageManager(private val context: Context) {
+  private val photosDir: File
+    get() = File(context.filesDir, "journal_photos").apply { mkdirs() }
+
+  private val tempCameraDir: File
+    get() = File(context.cacheDir, "camera_temp").apply { mkdirs() }
+
+  fun createTempCameraCapture(): Pair<File, Uri> {
+    val tempFile = File(tempCameraDir, "capture_${UUID.randomUUID()}.jpg")
+    val uri = FileProvider.getUriForFile(
+      context,
+      "${context.packageName}.fileprovider",
+      tempFile,
+    )
+    return tempFile to uri
+  }
+
+  suspend fun saveResizedPhoto(sourceUri: Uri, photoId: String): String = withContext(Dispatchers.IO) {
+    val resolver = context.contentResolver
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(sourceUri)?.use { stream ->
+      BitmapFactory.decodeStream(stream, null, bounds)
+    } ?: throw IllegalArgumentException("Cannot open photo stream")
+
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+      throw IllegalArgumentException("Invalid image dimensions")
+    }
+
+    val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, MAX_DIMENSION)
+    val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val sampledBitmap = resolver.openInputStream(sourceUri)?.use { stream ->
+      BitmapFactory.decodeStream(stream, null, decodeOptions)
+    } ?: throw IllegalArgumentException("Cannot decode photo")
+
+    val orientation = resolver.openInputStream(sourceUri)?.use { stream ->
+      ExifInterface(stream).getAttributeInt(
+        ExifInterface.TAG_ORIENTATION,
+        ExifInterface.ORIENTATION_NORMAL,
+      )
+    } ?: ExifInterface.ORIENTATION_NORMAL
+
+    val orientedBitmap = applyExifOrientation(sampledBitmap, orientation)
+    if (orientedBitmap !== sampledBitmap) {
+      sampledBitmap.recycle()
+    }
+
+    val finalBitmap = scaleDownIfNeeded(orientedBitmap, MAX_DIMENSION)
+    if (finalBitmap !== orientedBitmap) {
+      orientedBitmap.recycle()
+    }
+
+    val destFile = File(photosDir, "$photoId.jpg")
+    try {
+      FileOutputStream(destFile).use { out ->
+        if (!finalBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) {
+          throw IllegalStateException("Failed to compress JPEG")
+        }
+      }
+    } finally {
+      finalBitmap.recycle()
+    }
+
+    destFile.absolutePath
+  }
+
+  fun deleteFileQuietly(pathOrFile: File?) {
+    runCatching { pathOrFile?.delete() }
+  }
+
+  fun deletePathQuietly(path: String) {
+    runCatching { File(path).delete() }
+  }
+
+  private fun calculateInSampleSize(width: Int, height: Int, maxDim: Int): Int {
+    var inSampleSize = 1
+    var currentMax = max(width, height)
+    while (currentMax / 2 >= maxDim) {
+      inSampleSize *= 2
+      currentMax /= 2
+    }
+    return inSampleSize
+  }
+
+  private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+    val matrix = Matrix()
+    when (orientation) {
+      ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+      ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+      ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+      ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+      ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+      ExifInterface.ORIENTATION_TRANSPOSE -> {
+        matrix.postRotate(90f)
+        matrix.postScale(-1f, 1f)
+      }
+      ExifInterface.ORIENTATION_TRANSVERSE -> {
+        matrix.postRotate(270f)
+        matrix.postScale(-1f, 1f)
+      }
+      else -> return bitmap
+    }
+    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+  }
+
+  private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {
+    val largest = max(bitmap.width, bitmap.height)
+    if (largest <= maxDim) return bitmap
+    val ratio = maxDim.toFloat() / largest.toFloat()
+    val targetWidth = max(1, (bitmap.width * ratio).roundToInt())
+    val targetHeight = max(1, (bitmap.height * ratio).roundToInt())
+    return Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
+  }
+
+  private companion object {
+    const val MAX_DIMENSION = 1600
+    const val JPEG_QUALITY = 85
+  }
+}

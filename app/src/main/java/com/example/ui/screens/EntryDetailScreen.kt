@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +46,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.JournalEntry
+import com.example.model.JournalPhoto
 import com.example.model.Mood
+import com.example.ui.components.PhotoGallerySection
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,8 +58,15 @@ import java.util.Locale
 @Composable
 fun EntryDetailScreen(
   entry: JournalEntry?,
+  photos: List<JournalPhoto>,
+  isProcessingPhoto: Boolean,
   onBackClick: () -> Unit,
-  onSaveClick: (JournalEntry, String, String, Mood) -> Unit,
+  onAddPhotos: (String, Int, List<Uri>) -> Unit,
+  onCreateCameraCapture: () -> Pair<File, Uri>,
+  onCameraCaptured: (String, Int, File, Uri, Boolean) -> Unit,
+  onRemovePhoto: (JournalPhoto) -> Unit,
+  onShowMessage: (Int) -> Unit,
+  onSaveClick: (JournalEntry, String, String, Mood, Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onBackClick)
@@ -142,7 +153,8 @@ fun EntryDetailScreen(
         }
 
         Button(
-          onClick = { onSaveClick(entry, title, body, selectedMood) },
+          onClick = { onSaveClick(entry, title, body, selectedMood, photos.isNotEmpty()) },
+          enabled = !isProcessingPhoto,
           modifier = Modifier.testTag("entry_detail_save_button"),
         ) {
           Icon(
@@ -215,6 +227,18 @@ fun EntryDetailScreen(
         }
       }
 
+      PhotoGallerySection(
+        photos = photos,
+        isProcessingPhoto = isProcessingPhoto,
+        onAddPhotoUris = { uris -> onAddPhotos(entry.id, photos.size, uris) },
+        onCreateCameraCapture = onCreateCameraCapture,
+        onCameraCaptured = { file, uri, success ->
+          onCameraCaptured(entry.id, photos.size, file, uri, success)
+        },
+        onRemovePhoto = onRemovePhoto,
+        onShowMessage = onShowMessage,
+      )
+
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
       TextField(
@@ -253,7 +277,7 @@ fun EntryDetailScreen(
         colors = transparentFieldColors,
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(min = 240.dp)
+          .heightIn(min = 200.dp)
           .testTag("entry_detail_body_input"),
       )
 

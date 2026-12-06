@@ -6,12 +6,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-  entities = [JournalEntryEntity::class],
-  version = 1,
+  entities = [JournalEntryEntity::class, JournalPhotoEntity::class],
+  version = 2,
   exportSchema = false,
 )
 abstract class JournalDatabase : RoomDatabase() {
   abstract fun journalEntryDao(): JournalEntryDao
+  abstract fun journalPhotoDao(): JournalPhotoDao
 
   companion object {
     @Volatile

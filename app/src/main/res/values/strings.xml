@@ -24,6 +24,20 @@
     <string name="new_entry_saved_message">Entry saved</string>
     <string name="new_entry_empty_error">Add a title or some thoughts before saving.</string>
     <string name="new_entry_save_error">Could not save entry on this device.</string>
+    <string name="photos_section_label">Photos (%1$d/%2$d)</string>
+    <string name="photos_add_gallery">Gallery</string>
+    <string name="photos_take_photo">Camera</string>
+    <string name="photos_limit_reached">Maximum 5 photos per entry.</string>
+    <string name="photos_save_error">Could not process one or more photos.</string>
+    <string name="photos_camera_permission_denied">Camera permission is needed to take a photo.</string>
+    <string name="photos_camera_unavailable">No camera app available on this device.</string>
+    <string name="photos_remove_cd">Remove photo</string>
+    <string name="photos_attached_cd">Attached journal photo</string>
+    <string name="photos_close_preview_cd">Close photo preview</string>
+    <plurals name="entries_photo_count">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
     <string name="mood_calm">Calm</string>
     <string name="mood_happy">Happy</string>
     <string name="mood_grateful">Grateful</string>

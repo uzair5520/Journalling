@@ -9,6 +9,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.JournalRepository
 import com.example.data.local.JournalDatabase
+import com.example.data.local.PhotoStorageManager
 import com.example.ui.JournalApp
 import com.example.ui.JournalViewModel
 import com.example.ui.theme.JournalTheme
@@ -19,27 +20,45 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
 
     val database = JournalDatabase.getInstance(applicationContext)
-    val repository = JournalRepository(database.journalEntryDao())
+    val repository = JournalRepository(
+      database = database,
+      entryDao = database.journalEntryDao(),
+      photoDao = database.journalPhotoDao(),
+    )
+    val photoStorage = PhotoStorageManager(applicationContext)
 
     setContent {
       val viewModel: JournalViewModel = viewModel(
-        factory = JournalViewModel.factory(repository),
+        factory = JournalViewModel.factory(repository, photoStorage),
       )
       val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
       val entries by viewModel.entries.collectAsStateWithLifecycle()
+      val photosByEntry by viewModel.activePhotosByEntry.collectAsStateWithLifecycle()
       val newEntryState by viewModel.newEntryState.collectAsStateWithLifecycle()
+      val isProcessingDetailPhoto by viewModel.isProcessingDetailPhoto.collectAsStateWithLifecycle()
 
       JournalTheme(themeMode = themeMode) {
         JournalApp(
           themeMode = themeMode,
           onThemeModeChange = viewModel::setThemeMode,
           entries = entries,
+          photosByEntry = photosByEntry,
           newEntryState = newEntryState,
+          isProcessingDetailPhoto = isProcessingDetailPhoto,
           feedbackFlow = viewModel.feedback,
           observeEntry = viewModel::observeEntry,
+          observePhotosForEntry = viewModel::observePhotosForEntry,
           onTitleChange = viewModel::onTitleChange,
           onBodyChange = viewModel::onBodyChange,
           onMoodSelected = viewModel::onMoodSelected,
+          onAddDraftPhotos = viewModel::addDraftPhotos,
+          onCreateCameraCapture = viewModel::createTempCameraCapture,
+          onDraftCameraCaptured = viewModel::handleDraftCameraResult,
+          onRemoveDraftPhoto = viewModel::removeDraftPhoto,
+          onAddEntryPhotos = viewModel::addEntryPhotos,
+          onEntryCameraCaptured = viewModel::handleEntryCameraResult,
+          onRemoveEntryPhoto = { photo -> viewModel.softDeletePhoto(photo.id) },
+          onShowMessage = viewModel::showMessage,
           onSaveEntry = viewModel::saveEntry,
           onUpdateEntry = viewModel::updateEntry,
           onDeleteEntry = viewModel::softDeleteEntry,
