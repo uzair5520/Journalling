@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Intent
 import android.net.Uri
 import android.util.Patterns
 import androidx.annotation.StringRes
@@ -9,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.AiCaptionRepository
 import com.example.data.AiReflectRepository
+import com.example.data.AppUpdateManager
 import com.example.data.AuthResult
 import com.example.data.CaptionResult
 import com.example.data.JournalRepository
@@ -16,6 +18,8 @@ import com.example.data.JournalSyncRepository
 import com.example.data.NetworkMonitor
 import com.example.data.SupabaseAuthRepository
 import com.example.data.SyncResult
+import com.example.data.UpdateCheckResult
+import com.example.data.UpdateDownloadResult
 import com.example.data.local.PhotoStorageManager
 import com.example.data.local.UserSession
 import com.example.model.JournalEntry
@@ -76,6 +80,22 @@ data class PendingDetailCaption(
   val caption: String,
 )
 
+data class AppUpdateUiState(
+  val versionName: String,
+  val versionCode: Long,
+  val isChecking: Boolean = false,
+  val isDownloading: Boolean = false,
+  val downloadProgress: Float? = null,
+  val availableBuild: Long? = null,
+  val downloadUrl: String? = null,
+  val assetSize: Long = 0L,
+  val downloadedApkPath: String? = null,
+  @StringRes val statusMessageRes: Int? = null,
+  val statusArg: Long? = null,
+  val isError: Boolean = false,
+  val needsInstallPermission: Boolean = false,
+)
+
 sealed interface UiFeedback {
   data object Saved : UiFeedback
   data object Updated : UiFeedback
@@ -93,10 +113,23 @@ class JournalViewModel(
   private val syncRepository: JournalSyncRepository,
   private val aiReflectRepository: AiReflectRepository,
   private val aiCaptionRepository: AiCaptionRepository,
+  private val appUpdateManager: AppUpdateManager,
   private val networkMonitor: NetworkMonitor,
 ) : ViewModel() {
   private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
   val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+  private val initialInstalledVersion = appUpdateManager.getInstalledVersion()
+  private val _updateUiState = MutableStateFlow(
+    AppUpdateUiState(
+      versionName = initialInstalledVersion.versionName,
+      versionCode = initialInstalledVersion.versionCode,
+    ),
+  )
+  val updateUiState: StateFlow<AppUpdateUiState> = _updateUiState.asStateFlow()
+
+  private val _updateIntentEvents = Channel<Intent>(Channel.BUFFERED)
+  val updateIntentEvents: Flow<Intent> = _updateIntentEvents.receiveAsFlow()
 
   val aiReflectEnabled: StateFlow<Boolean> = aiReflectRepository.aiReflectEnabled.stateIn(
     scope = viewModelScope,
@@ -758,6 +791,200 @@ class JournalViewModel(
     }
   }
 
+  fun checkForUpdates() {
+    val current = _updateUiState.value
+    if (current.isChecking || current.isDownloading) return
+
+    viewModelScope.launch {
+      val isOnline = runCatching { networkMonitor.isOnline.first() }.getOrDefault(false)
+      if (!isOnline) {
+        _updateUiState.update {
+          it.copy(
+            statusMessageRes = R.string.settings_updates_offline_error,
+            statusArg = null,
+            isError = true,
+          )
+        }
+        return@launch
+      }
+
+      _updateUiState.update {
+        it.copy(
+          isChecking = true,
+          statusMessageRes = null,
+          statusArg = null,
+          isError = false,
+          needsInstallPermission = false,
+        )
+      }
+
+      when (val result = appUpdateManager.checkForUpdates()) {
+        is UpdateCheckResult.UpdateAvailable -> {
+          _updateUiState.update {
+            it.copy(
+              isChecking = false,
+              availableBuild = result.buildNumber,
+              downloadUrl = result.downloadUrl,
+              assetSize = result.assetSize,
+              downloadedApkPath = null,
+              statusMessageRes = R.string.settings_updates_available,
+              statusArg = result.buildNumber,
+              isError = false,
+              needsInstallPermission = false,
+            )
+          }
+        }
+        UpdateCheckResult.UpToDate -> {
+          _updateUiState.update {
+            it.copy(
+              isChecking = false,
+              availableBuild = null,
+              downloadUrl = null,
+              assetSize = 0L,
+              downloadedApkPath = null,
+              statusMessageRes = R.string.settings_updates_up_to_date,
+              statusArg = null,
+              isError = false,
+              needsInstallPermission = false,
+            )
+          }
+        }
+        UpdateCheckResult.Offline -> {
+          _updateUiState.update {
+            it.copy(
+              isChecking = false,
+              statusMessageRes = R.string.settings_updates_offline_error,
+              statusArg = null,
+              isError = true,
+            )
+          }
+        }
+        UpdateCheckResult.Error -> {
+          _updateUiState.update {
+            it.copy(
+              isChecking = false,
+              statusMessageRes = R.string.settings_updates_check_error,
+              statusArg = null,
+              isError = true,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  fun downloadAndInstallUpdate() {
+    val current = _updateUiState.value
+    if (current.isChecking || current.isDownloading) return
+
+    viewModelScope.launch {
+      val existingApk = appUpdateManager.isDownloadedApkValid(
+        path = current.downloadedApkPath,
+        expectedSize = current.assetSize,
+      )
+      if (existingApk != null) {
+        launchInstallOrPermission(existingApk)
+        return@launch
+      }
+
+      val url = current.downloadUrl ?: return@launch
+      val size = current.assetSize
+      if (size <= 0L) return@launch
+
+      val isOnline = runCatching { networkMonitor.isOnline.first() }.getOrDefault(false)
+      if (!isOnline) {
+        _updateUiState.update {
+          it.copy(
+            statusMessageRes = R.string.settings_updates_offline_error,
+            statusArg = null,
+            isError = true,
+          )
+        }
+        return@launch
+      }
+
+      _updateUiState.update {
+        it.copy(
+          isDownloading = true,
+          downloadProgress = 0f,
+          statusMessageRes = null,
+          statusArg = null,
+          isError = false,
+          needsInstallPermission = false,
+        )
+      }
+
+      when (
+        val result = appUpdateManager.downloadUpdate(
+          downloadUrl = url,
+          expectedSize = size,
+          onProgress = { progress ->
+            _updateUiState.update { it.copy(downloadProgress = progress) }
+          },
+        )
+      ) {
+        is UpdateDownloadResult.ReadyToInstall -> {
+          _updateUiState.update {
+            it.copy(
+              isDownloading = false,
+              downloadProgress = null,
+              downloadedApkPath = result.apkFile.absolutePath,
+            )
+          }
+          launchInstallOrPermission(result.apkFile)
+        }
+        UpdateDownloadResult.Offline -> {
+          _updateUiState.update {
+            it.copy(
+              isDownloading = false,
+              downloadProgress = null,
+              downloadedApkPath = null,
+              statusMessageRes = R.string.settings_updates_offline_error,
+              statusArg = null,
+              isError = true,
+            )
+          }
+        }
+        UpdateDownloadResult.Failed -> {
+          _updateUiState.update {
+            it.copy(
+              isDownloading = false,
+              downloadProgress = null,
+              downloadedApkPath = null,
+              statusMessageRes = R.string.settings_updates_download_error,
+              statusArg = null,
+              isError = true,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  private suspend fun launchInstallOrPermission(apkFile: File) {
+    if (!appUpdateManager.canInstallPackages()) {
+      _updateUiState.update {
+        it.copy(
+          needsInstallPermission = true,
+          statusMessageRes = R.string.settings_updates_permission_required,
+          statusArg = null,
+          isError = false,
+        )
+      }
+      _updateIntentEvents.send(appUpdateManager.createUnknownSourcesIntent())
+    } else {
+      _updateUiState.update {
+        it.copy(
+          needsInstallPermission = false,
+          statusMessageRes = if (it.availableBuild != null) R.string.settings_updates_available else null,
+          statusArg = it.availableBuild,
+          isError = false,
+        )
+      }
+      _updateIntentEvents.send(appUpdateManager.createInstallApkIntent(apkFile))
+    }
+  }
+
   private fun triggerSilentSyncIfSignedIn() {
     if (authUiState.value.session != null) {
       syncNow(showFeedback = false)
@@ -772,6 +999,7 @@ class JournalViewModel(
       syncRepository: JournalSyncRepository,
       aiReflectRepository: AiReflectRepository,
       aiCaptionRepository: AiCaptionRepository,
+      appUpdateManager: AppUpdateManager,
       networkMonitor: NetworkMonitor,
     ): ViewModelProvider.Factory =
       object : ViewModelProvider.Factory {
@@ -784,6 +1012,7 @@ class JournalViewModel(
             syncRepository = syncRepository,
             aiReflectRepository = aiReflectRepository,
             aiCaptionRepository = aiCaptionRepository,
+            appUpdateManager = appUpdateManager,
             networkMonitor = networkMonitor,
           ) as T
         }

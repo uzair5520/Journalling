@@ -9,6 +9,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AiCaptionRepository
 import com.example.data.AiReflectRepository
+import com.example.data.AppUpdateManager
 import com.example.data.JournalRepository
 import com.example.data.JournalSyncRepository
 import com.example.data.NetworkMonitor
@@ -49,6 +50,10 @@ class MainActivity : ComponentActivity() {
       sessionStore = sessionStore,
       photoStorage = photoStorage,
     )
+    val appUpdateManager = AppUpdateManager(
+      context = applicationContext,
+      baseOkHttpClient = authRepository.okHttpClient,
+    )
     val networkMonitor = NetworkMonitor(applicationContext)
 
     setContent {
@@ -60,12 +65,14 @@ class MainActivity : ComponentActivity() {
           syncRepository = syncRepository,
           aiReflectRepository = aiReflectRepository,
           aiCaptionRepository = aiCaptionRepository,
+          appUpdateManager = appUpdateManager,
           networkMonitor = networkMonitor,
         ),
       )
       val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
       val aiReflectEnabled by viewModel.aiReflectEnabled.collectAsStateWithLifecycle()
       val aiCaptionEnabled by viewModel.aiCaptionEnabled.collectAsStateWithLifecycle()
+      val updateState by viewModel.updateUiState.collectAsStateWithLifecycle()
       val reflectQuestions by viewModel.reflectQuestions.collectAsStateWithLifecycle()
       val isSuggestingCaption by viewModel.isSuggestingCaption.collectAsStateWithLifecycle()
       val captionSheetState by viewModel.captionSheetState.collectAsStateWithLifecycle()
@@ -84,6 +91,10 @@ class MainActivity : ComponentActivity() {
           onAiReflectEnabledChange = viewModel::setAiReflectEnabled,
           aiCaptionEnabled = aiCaptionEnabled,
           onAiCaptionEnabledChange = viewModel::setAiCaptionEnabled,
+          updateState = updateState,
+          updateIntentEvents = viewModel.updateIntentEvents,
+          onCheckForUpdatesClick = viewModel::checkForUpdates,
+          onDownloadAndInstallUpdateClick = viewModel::downloadAndInstallUpdate,
           reflectQuestions = reflectQuestions,
           onDismissReflectSheet = viewModel::dismissReflectSheet,
           isSuggestingCaption = isSuggestingCaption,

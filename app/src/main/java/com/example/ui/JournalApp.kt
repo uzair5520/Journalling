@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,10 @@ fun JournalApp(
   onAiReflectEnabledChange: (Boolean) -> Unit,
   aiCaptionEnabled: Boolean,
   onAiCaptionEnabledChange: (Boolean) -> Unit,
+  updateState: AppUpdateUiState,
+  updateIntentEvents: Flow<Intent>,
+  onCheckForUpdatesClick: () -> Unit,
+  onDownloadAndInstallUpdateClick: () -> Unit,
   reflectQuestions: List<String>?,
   onDismissReflectSheet: () -> Unit,
   isSuggestingCaption: Boolean,
@@ -139,6 +144,16 @@ fun JournalApp(
     }
   }
 
+  LaunchedEffect(updateIntentEvents) {
+    updateIntentEvents.collect { intent ->
+      runCatching {
+        context.startActivity(intent)
+      }.onFailure {
+        onShowMessage(R.string.settings_updates_install_error)
+      }
+    }
+  }
+
   val navigateToTab: (JournalDestination) -> Unit = { destination ->
     selectedEntryId = null
     currentTab = destination
@@ -189,6 +204,9 @@ fun JournalApp(
             onAiReflectEnabledChange = onAiReflectEnabledChange,
             aiCaptionEnabled = aiCaptionEnabled,
             onAiCaptionEnabledChange = onAiCaptionEnabledChange,
+            updateState = updateState,
+            onCheckForUpdatesClick = onCheckForUpdatesClick,
+            onDownloadAndInstallUpdateClick = onDownloadAndInstallUpdateClick,
             isSuggestingCaption = isSuggestingCaption,
             pendingDetailCaption = pendingDetailCaption,
             onSuggestPhotoCaption = onSuggestPhotoCaption,
@@ -265,6 +283,9 @@ fun JournalApp(
           onAiReflectEnabledChange = onAiReflectEnabledChange,
           aiCaptionEnabled = aiCaptionEnabled,
           onAiCaptionEnabledChange = onAiCaptionEnabledChange,
+          updateState = updateState,
+          onCheckForUpdatesClick = onCheckForUpdatesClick,
+          onDownloadAndInstallUpdateClick = onDownloadAndInstallUpdateClick,
           isSuggestingCaption = isSuggestingCaption,
           pendingDetailCaption = pendingDetailCaption,
           onSuggestPhotoCaption = onSuggestPhotoCaption,
@@ -333,6 +354,9 @@ private fun JournalScreenContent(
   onAiReflectEnabledChange: (Boolean) -> Unit,
   aiCaptionEnabled: Boolean,
   onAiCaptionEnabledChange: (Boolean) -> Unit,
+  updateState: AppUpdateUiState,
+  onCheckForUpdatesClick: () -> Unit,
+  onDownloadAndInstallUpdateClick: () -> Unit,
   isSuggestingCaption: Boolean,
   pendingDetailCaption: PendingDetailCaption?,
   onSuggestPhotoCaption: (String, Mood, JournalPhoto, Boolean) -> Unit,
@@ -430,6 +454,9 @@ private fun JournalScreenContent(
           onAiReflectEnabledChange = onAiReflectEnabledChange,
           aiCaptionEnabled = aiCaptionEnabled,
           onAiCaptionEnabledChange = onAiCaptionEnabledChange,
+          updateState = updateState,
+          onCheckForUpdatesClick = onCheckForUpdatesClick,
+          onDownloadAndInstallUpdateClick = onDownloadAndInstallUpdateClick,
           authState = authState,
           onAuthEmailChange = onAuthEmailChange,
           onAuthPasswordChange = onAuthPasswordChange,

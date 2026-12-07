@@ -19,9 +19,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -31,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.AppUpdateUiState
 import com.example.ui.AuthUiState
 import com.example.ui.theme.ThemeMode
 import java.text.SimpleDateFormat
@@ -68,6 +72,9 @@ fun SettingsScreen(
   onAiReflectEnabledChange: (Boolean) -> Unit,
   aiCaptionEnabled: Boolean,
   onAiCaptionEnabledChange: (Boolean) -> Unit,
+  updateState: AppUpdateUiState,
+  onCheckForUpdatesClick: () -> Unit,
+  onDownloadAndInstallUpdateClick: () -> Unit,
   authState: AuthUiState,
   onAuthEmailChange: (String) -> Unit,
   onAuthPasswordChange: (String) -> Unit,
@@ -530,6 +537,148 @@ fun SettingsScreen(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.testTag("ai_caption_privacy_note"),
             )
+          }
+        }
+      }
+
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = stringResource(R.string.settings_section_updates),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+        )
+
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+          ),
+          shape = MaterialTheme.shapes.medium,
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.SystemUpdate,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+              )
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                  text = stringResource(R.string.settings_section_updates),
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = stringResource(
+                    R.string.settings_updates_installed_version,
+                    updateState.versionName,
+                    updateState.versionCode,
+                  ),
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.testTag("updates_installed_version"),
+                )
+              }
+            }
+
+            val statusRes = updateState.statusMessageRes
+            if (statusRes != null) {
+              val statusArg = updateState.statusArg
+              val statusText = if (statusArg != null) {
+                stringResource(statusRes, statusArg)
+              } else {
+                stringResource(statusRes)
+              }
+              Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (updateState.isError) {
+                  MaterialTheme.colorScheme.error
+                } else {
+                  MaterialTheme.colorScheme.primary
+                },
+                modifier = Modifier.testTag("updates_status_text"),
+              )
+            }
+
+            if (updateState.isDownloading) {
+              Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                  text = stringResource(R.string.settings_updates_downloading),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val progress = updateState.downloadProgress
+                if (progress != null) {
+                  LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("updates_download_progress"),
+                  )
+                } else {
+                  LinearProgressIndicator(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("updates_download_progress"),
+                  )
+                }
+              }
+            }
+
+            OutlinedButton(
+              onClick = onCheckForUpdatesClick,
+              enabled = !updateState.isChecking && !updateState.isDownloading,
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("check_updates_button"),
+            ) {
+              if (updateState.isChecking) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(16.dp),
+                  strokeWidth = 2.dp,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = stringResource(R.string.settings_updates_checking))
+              } else {
+                Text(text = stringResource(R.string.settings_updates_check_button))
+              }
+            }
+
+            if (updateState.availableBuild != null) {
+              Button(
+                onClick = onDownloadAndInstallUpdateClick,
+                enabled = !updateState.isChecking && !updateState.isDownloading,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("download_install_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Download,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                  text = stringResource(
+                    if (updateState.downloadedApkPath != null) {
+                      R.string.settings_updates_install_ready
+                    } else {
+                      R.string.settings_updates_download_install
+                    },
+                  ),
+                )
+              }
+            }
           }
         }
       }
