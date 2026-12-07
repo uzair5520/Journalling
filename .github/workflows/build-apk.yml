@@ -1,0 +1,62 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+      - name: Create .env from secrets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\n' "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > .env
+      - name: Get or create signing key
+        env:
+          SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          set -e
+          if [ ${#SIGNING_PASSPHRASE} -lt 20 ]; then
+            echo "SIGNING_PASSPHRASE secret is missing or shorter than 20 characters"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/sign"
+          cd "$RUNNER_TEMP/sign"
+          if gh release download signing-key --repo "$GITHUB_REPOSITORY" --pattern 'upload.jks.enc' 2>/dev/null; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in upload.jks.enc -out upload.jks -pass env:SIGNING_PASSPHRASE
+          else
+            keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass "$SIGNING_PASSPHRASE" -keypass "$SIGNING_PASSPHRASE" -dname "CN=Journal, O=Personal"
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in upload.jks -out upload.jks.enc -pass env:SIGNING_PASSPHRASE
+            gh release create signing-key upload.jks.enc --repo "$GITHUB_REPOSITORY" --prerelease --title "signing-key (encrypted)" --notes "Encrypted app signing key. Do not delete."
+          fi
+      - name: Build release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/sign/upload.jks
+          STORE_PASSWORD: ${{ secrets.SIGNING_PASSPHRASE }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_PASSPHRASE }}
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+      - name: Publish release
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Journal.apk
+          gh release create "build-${{ github.run_number }}" Journal.apk --repo "$GITHUB_REPOSITORY" --title "Journal build ${{ github.run_number }}" --notes "Commit ${{ github.sha }}" --latest

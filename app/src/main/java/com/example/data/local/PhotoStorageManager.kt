@@ -71,9 +71,11 @@ class PhotoStorageManager(private val context: Context) {
     val resolver = context.contentResolver
 
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(sourceUri)?.use { stream ->
+    val boundsStream = resolver.openInputStream(sourceUri)
+      ?: throw IllegalArgumentException("Cannot open photo stream")
+    boundsStream.use { stream ->
       BitmapFactory.decodeStream(stream, null, bounds)
-    } ?: throw IllegalArgumentException("Cannot open photo stream")
+    }
 
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
       throw IllegalArgumentException("Invalid image dimensions")
