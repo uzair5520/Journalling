@@ -102,7 +102,6 @@ sealed interface UiFeedback {
   data object Empty : UiFeedback
   data object Error : UiFeedback
   data class Message(@StringRes val messageRes: Int) : UiFeedback
-  data class PhotoSaveError(val exceptionName: String) : UiFeedback
   data class Deleted(val entryId: String) : UiFeedback
 }
 
@@ -497,7 +496,7 @@ class JournalViewModel(
 
     viewModelScope.launch {
       _newEntryState.update { it.copy(isProcessingPhoto = true) }
-      var firstErrorClass: String? = null
+      var hadError = false
       val added = mutableListOf<JournalPhoto>()
       for (uri in toProcess) {
         val photoId = UUID.randomUUID().toString()
@@ -510,10 +509,8 @@ class JournalViewModel(
             updatedAt = System.currentTimeMillis(),
             isDeleted = false,
           )
-        } catch (e: Exception) {
-          if (firstErrorClass == null) {
-            firstErrorClass = formatPhotoErrorLabel(e)
-          }
+        } catch (_: Exception) {
+          hadError = true
         }
       }
       _newEntryState.update { state ->
@@ -523,7 +520,7 @@ class JournalViewModel(
         )
       }
       when {
-        firstErrorClass != null -> _feedback.send(UiFeedback.PhotoSaveError(firstErrorClass))
+        hadError -> _feedback.send(UiFeedback.Message(R.string.photos_save_error))
         skippedForLimit -> _feedback.send(UiFeedback.Message(R.string.photos_limit_reached))
       }
     }
@@ -558,9 +555,9 @@ class JournalViewModel(
             isProcessingPhoto = false,
           )
         }
-      } catch (e: Exception) {
+      } catch (_: Exception) {
         _newEntryState.update { it.copy(isProcessingPhoto = false) }
-        _feedback.send(UiFeedback.PhotoSaveError(formatPhotoErrorLabel(e)))
+        _feedback.send(UiFeedback.Message(R.string.photos_save_error))
       } finally {
         photoStorage.deleteFileQuietly(tempFile)
       }
@@ -590,7 +587,7 @@ class JournalViewModel(
 
     viewModelScope.launch {
       _isProcessingDetailPhoto.value = true
-      var firstErrorClass: String? = null
+      var hadError = false
       for (uri in toProcess) {
         val photoId = UUID.randomUUID().toString()
         try {
@@ -604,18 +601,16 @@ class JournalViewModel(
               isDeleted = false,
             ),
           )
-        } catch (e: Exception) {
-          if (firstErrorClass == null) {
-            firstErrorClass = formatPhotoErrorLabel(e)
-          }
+        } catch (_: Exception) {
+          hadError = true
         }
       }
       _isProcessingDetailPhoto.value = false
       when {
-        firstErrorClass != null -> _feedback.send(UiFeedback.PhotoSaveError(firstErrorClass))
+        hadError -> _feedback.send(UiFeedback.Message(R.string.photos_save_error))
         skippedForLimit -> _feedback.send(UiFeedback.Message(R.string.photos_limit_reached))
       }
-      if (toProcess.isNotEmpty() && firstErrorClass == null) {
+      if (toProcess.isNotEmpty() && !hadError) {
         triggerSilentSyncIfSignedIn()
       }
     }
@@ -652,23 +647,12 @@ class JournalViewModel(
           ),
         )
         triggerSilentSyncIfSignedIn()
-      } catch (e: Exception) {
-        _feedback.send(UiFeedback.PhotoSaveError(formatPhotoErrorLabel(e)))
+      } catch (_: Exception) {
+        _feedback.send(UiFeedback.Message(R.string.photos_save_error))
       } finally {
         _isProcessingDetailPhoto.value = false
         photoStorage.deleteFileQuietly(tempFile)
       }
-    }
-  }
-
-  private fun formatPhotoErrorLabel(e: Exception): String {
-    val className = e::class.java.simpleName.ifBlank { "Exception" }
-    if (e !is IllegalArgumentException) return className
-    val msg = e.message?.trim().orEmpty()
-    return if (msg.isNotEmpty() && !msg.contains("/") && !msg.contains("://")) {
-      "$className: $msg"
-    } else {
-      className
     }
   }
 

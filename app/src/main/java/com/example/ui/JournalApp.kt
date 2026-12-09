@@ -126,10 +126,6 @@ fun JournalApp(
           snackbarHostState.showSnackbar(context.getString(R.string.new_entry_save_error))
         is UiFeedback.Message ->
           snackbarHostState.showSnackbar(context.getString(feedback.messageRes))
-        is UiFeedback.PhotoSaveError ->
-          snackbarHostState.showSnackbar(
-            "${context.getString(R.string.photos_save_error)} [${feedback.exceptionName}]",
-          )
         is UiFeedback.Deleted -> {
           val result = snackbarHostState.showSnackbar(
             message = context.getString(R.string.entry_deleted_message),
