@@ -39,12 +39,14 @@ import com.example.R
 import com.example.model.JournalEntry
 import com.example.model.JournalPhoto
 import com.example.model.Mood
+import com.example.model.ReviewPeriod
 import com.example.ui.components.CaptionBottomSheet
 import com.example.ui.components.ReflectBottomSheet
 import com.example.ui.navigation.JournalDestination
 import com.example.ui.screens.EntriesScreen
 import com.example.ui.screens.EntryDetailScreen
 import com.example.ui.screens.NewEntryScreen
+import com.example.ui.screens.ReviewScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -58,6 +60,13 @@ fun JournalApp(
   onAiReflectEnabledChange: (Boolean) -> Unit,
   aiCaptionEnabled: Boolean,
   onAiCaptionEnabledChange: (Boolean) -> Unit,
+  aiReviewEnabled: Boolean,
+  onAiReviewEnabledChange: (Boolean) -> Unit,
+  reviewState: ReviewUiState,
+  onSelectReviewPeriod: (ReviewPeriod) -> Unit,
+  onPreviousReviewPeriodClick: () -> Unit,
+  onNextReviewPeriodClick: () -> Unit,
+  onGenerateReviewClick: () -> Unit,
   updateState: AppUpdateUiState,
   updateIntentEvents: Flow<Intent>,
   onCheckForUpdatesClick: () -> Unit,
@@ -200,6 +209,13 @@ fun JournalApp(
             onAiReflectEnabledChange = onAiReflectEnabledChange,
             aiCaptionEnabled = aiCaptionEnabled,
             onAiCaptionEnabledChange = onAiCaptionEnabledChange,
+            aiReviewEnabled = aiReviewEnabled,
+            onAiReviewEnabledChange = onAiReviewEnabledChange,
+            reviewState = reviewState,
+            onSelectReviewPeriod = onSelectReviewPeriod,
+            onPreviousReviewPeriodClick = onPreviousReviewPeriodClick,
+            onNextReviewPeriodClick = onNextReviewPeriodClick,
+            onGenerateReviewClick = onGenerateReviewClick,
             updateState = updateState,
             onCheckForUpdatesClick = onCheckForUpdatesClick,
             onDownloadAndInstallUpdateClick = onDownloadAndInstallUpdateClick,
@@ -279,6 +295,13 @@ fun JournalApp(
           onAiReflectEnabledChange = onAiReflectEnabledChange,
           aiCaptionEnabled = aiCaptionEnabled,
           onAiCaptionEnabledChange = onAiCaptionEnabledChange,
+          aiReviewEnabled = aiReviewEnabled,
+          onAiReviewEnabledChange = onAiReviewEnabledChange,
+          reviewState = reviewState,
+          onSelectReviewPeriod = onSelectReviewPeriod,
+          onPreviousReviewPeriodClick = onPreviousReviewPeriodClick,
+          onNextReviewPeriodClick = onNextReviewPeriodClick,
+          onGenerateReviewClick = onGenerateReviewClick,
           updateState = updateState,
           onCheckForUpdatesClick = onCheckForUpdatesClick,
           onDownloadAndInstallUpdateClick = onDownloadAndInstallUpdateClick,
@@ -350,6 +373,13 @@ private fun JournalScreenContent(
   onAiReflectEnabledChange: (Boolean) -> Unit,
   aiCaptionEnabled: Boolean,
   onAiCaptionEnabledChange: (Boolean) -> Unit,
+  aiReviewEnabled: Boolean,
+  onAiReviewEnabledChange: (Boolean) -> Unit,
+  reviewState: ReviewUiState,
+  onSelectReviewPeriod: (ReviewPeriod) -> Unit,
+  onPreviousReviewPeriodClick: () -> Unit,
+  onNextReviewPeriodClick: () -> Unit,
+  onGenerateReviewClick: () -> Unit,
   updateState: AppUpdateUiState,
   onCheckForUpdatesClick: () -> Unit,
   onDownloadAndInstallUpdateClick: () -> Unit,
@@ -443,6 +473,13 @@ private fun JournalScreenContent(
           onShowMessage = onShowMessage,
           onSaveClick = onSaveClick,
         )
+        JournalDestination.Review -> ReviewScreen(
+          uiState = reviewState,
+          onSelectPeriod = onSelectReviewPeriod,
+          onPreviousPeriodClick = onPreviousReviewPeriodClick,
+          onNextPeriodClick = onNextReviewPeriodClick,
+          onGenerateReviewClick = onGenerateReviewClick,
+        )
         JournalDestination.Settings -> SettingsScreen(
           themeMode = themeMode,
           onThemeModeChange = onThemeModeChange,
@@ -450,6 +487,8 @@ private fun JournalScreenContent(
           onAiReflectEnabledChange = onAiReflectEnabledChange,
           aiCaptionEnabled = aiCaptionEnabled,
           onAiCaptionEnabledChange = onAiCaptionEnabledChange,
+          aiReviewEnabled = aiReviewEnabled,
+          onAiReviewEnabledChange = onAiReviewEnabledChange,
           updateState = updateState,
           onCheckForUpdatesClick = onCheckForUpdatesClick,
           onDownloadAndInstallUpdateClick = onDownloadAndInstallUpdateClick,

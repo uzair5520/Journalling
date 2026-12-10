@@ -9,6 +9,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AiCaptionRepository
 import com.example.data.AiReflectRepository
+import com.example.data.AiReviewRepository
 import com.example.data.AppUpdateManager
 import com.example.data.JournalRepository
 import com.example.data.JournalSyncRepository
@@ -50,6 +51,10 @@ class MainActivity : ComponentActivity() {
       sessionStore = sessionStore,
       photoStorage = photoStorage,
     )
+    val aiReviewRepository = AiReviewRepository(
+      authRepository = authRepository,
+      sessionStore = sessionStore,
+    )
     val appUpdateManager = AppUpdateManager(
       context = applicationContext,
       baseOkHttpClient = authRepository.okHttpClient,
@@ -65,6 +70,7 @@ class MainActivity : ComponentActivity() {
           syncRepository = syncRepository,
           aiReflectRepository = aiReflectRepository,
           aiCaptionRepository = aiCaptionRepository,
+          aiReviewRepository = aiReviewRepository,
           appUpdateManager = appUpdateManager,
           networkMonitor = networkMonitor,
         ),
@@ -72,6 +78,8 @@ class MainActivity : ComponentActivity() {
       val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
       val aiReflectEnabled by viewModel.aiReflectEnabled.collectAsStateWithLifecycle()
       val aiCaptionEnabled by viewModel.aiCaptionEnabled.collectAsStateWithLifecycle()
+      val aiReviewEnabled by viewModel.aiReviewEnabled.collectAsStateWithLifecycle()
+      val reviewState by viewModel.reviewUiState.collectAsStateWithLifecycle()
       val updateState by viewModel.updateUiState.collectAsStateWithLifecycle()
       val reflectQuestions by viewModel.reflectQuestions.collectAsStateWithLifecycle()
       val isSuggestingCaption by viewModel.isSuggestingCaption.collectAsStateWithLifecycle()
@@ -91,6 +99,13 @@ class MainActivity : ComponentActivity() {
           onAiReflectEnabledChange = viewModel::setAiReflectEnabled,
           aiCaptionEnabled = aiCaptionEnabled,
           onAiCaptionEnabledChange = viewModel::setAiCaptionEnabled,
+          aiReviewEnabled = aiReviewEnabled,
+          onAiReviewEnabledChange = viewModel::setAiReviewEnabled,
+          reviewState = reviewState,
+          onSelectReviewPeriod = viewModel::selectReviewPeriod,
+          onPreviousReviewPeriodClick = viewModel::previousReviewPeriod,
+          onNextReviewPeriodClick = viewModel::nextReviewPeriod,
+          onGenerateReviewClick = viewModel::generatePeriodReview,
           updateState = updateState,
           updateIntentEvents = viewModel.updateIntentEvents,
           onCheckForUpdatesClick = viewModel::checkForUpdates,

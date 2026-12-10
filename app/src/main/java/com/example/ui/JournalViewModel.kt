@@ -10,12 +10,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.AiCaptionRepository
 import com.example.data.AiReflectRepository
+import com.example.data.AiReviewRepository
 import com.example.data.AppUpdateManager
 import com.example.data.AuthResult
 import com.example.data.CaptionResult
 import com.example.data.JournalRepository
 import com.example.data.JournalSyncRepository
 import com.example.data.NetworkMonitor
+import com.example.data.ReviewResult
 import com.example.data.SupabaseAuthRepository
 import com.example.data.SyncResult
 import com.example.data.UpdateCheckResult
@@ -26,6 +28,11 @@ import com.example.model.JournalEntry
 import com.example.model.JournalPhoto
 import com.example.model.MAX_PHOTOS_PER_ENTRY
 import com.example.model.Mood
+import com.example.model.PeriodReviewContent
+import com.example.model.ReviewPeriod
+import com.example.model.ReviewPeriodCalculator
+import com.example.model.ReviewPeriodStats
+import com.example.model.ReviewPeriodWindow
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -96,6 +103,22 @@ data class AppUpdateUiState(
   val needsInstallPermission: Boolean = false,
 )
 
+data class ReviewUiState(
+  val window: ReviewPeriodWindow = ReviewPeriodCalculator.buildWindow(ReviewPeriod.WEEK, 0),
+  val stats: ReviewPeriodStats = ReviewPeriodStats(
+    entryCount = 0,
+    activeDays = 0,
+    photoCount = 0,
+    moodCounts = emptyMap(),
+  ),
+  val aiReviewEnabled: Boolean = false,
+  val isSignedIn: Boolean = false,
+  val cachedReview: PeriodReviewContent? = null,
+  val isGenerating: Boolean = false,
+  @StringRes val errorMessageRes: Int? = null,
+  val errorMessageText: String? = null,
+)
+
 sealed interface UiFeedback {
   data object Saved : UiFeedback
   data object Updated : UiFeedback
@@ -112,6 +135,7 @@ class JournalViewModel(
   private val syncRepository: JournalSyncRepository,
   private val aiReflectRepository: AiReflectRepository,
   private val aiCaptionRepository: AiCaptionRepository,
+  private val aiReviewRepository: AiReviewRepository,
   private val appUpdateManager: AppUpdateManager,
   private val networkMonitor: NetworkMonitor,
 ) : ViewModel() {
@@ -141,6 +165,26 @@ class JournalViewModel(
     started = SharingStarted.WhileSubscribed(5_000),
     initialValue = false,
   )
+
+  val aiReviewEnabled: StateFlow<Boolean> = aiReviewRepository.aiReviewEnabled.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5_000),
+    initialValue = false,
+  )
+
+  private data class ReviewSelection(
+    val period: ReviewPeriod = ReviewPeriod.WEEK,
+    val offset: Int = 0,
+  )
+
+  private data class ReviewRequestState(
+    val isGenerating: Boolean = false,
+    @StringRes val errorMessageRes: Int? = null,
+    val errorMessageText: String? = null,
+  )
+
+  private val _reviewSelection = MutableStateFlow(ReviewSelection())
+  private val _reviewRequestState = MutableStateFlow(ReviewRequestState())
 
   private val _reflectQuestions = MutableStateFlow<List<String>?>(null)
   val reflectQuestions: StateFlow<List<String>?> = _reflectQuestions.asStateFlow()
@@ -203,6 +247,37 @@ class JournalViewModel(
       initialValue = emptyMap(),
     )
 
+  val reviewUiState: StateFlow<ReviewUiState> = combine(
+    combine(entries, activePhotosByEntry) { allEntries, photos -> allEntries to photos },
+    combine(
+      _reviewSelection,
+      aiReviewRepository.aiReviewEnabled,
+      authRepository.session.map { it != null },
+    ) { selection, enabled, signedIn ->
+      Triple(selection, enabled, signedIn)
+    },
+    aiReviewRepository.cachedReviews,
+    _reviewRequestState,
+  ) { (allEntries, photos), (selection, enabled, signedIn), cachedMap, reqState ->
+    val window = ReviewPeriodCalculator.buildWindow(selection.period, selection.offset)
+    val periodEntries = ReviewPeriodCalculator.filterEntries(allEntries, window)
+    val stats = ReviewPeriodCalculator.computeStats(periodEntries, photos)
+    ReviewUiState(
+      window = window,
+      stats = stats,
+      aiReviewEnabled = enabled,
+      isSignedIn = signedIn,
+      cachedReview = cachedMap[window.periodKey],
+      isGenerating = reqState.isGenerating,
+      errorMessageRes = reqState.errorMessageRes,
+      errorMessageText = reqState.errorMessageText,
+    )
+  }.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5_000),
+    initialValue = ReviewUiState(),
+  )
+
   private val _feedback = Channel<UiFeedback>(Channel.BUFFERED)
   val feedback: Flow<UiFeedback> = _feedback.receiveAsFlow()
 
@@ -236,6 +311,102 @@ class JournalViewModel(
   fun setAiCaptionEnabled(enabled: Boolean) {
     viewModelScope.launch {
       aiCaptionRepository.setAiCaptionEnabled(enabled)
+    }
+  }
+
+  fun setAiReviewEnabled(enabled: Boolean) {
+    _reviewRequestState.update { it.copy(errorMessageRes = null, errorMessageText = null) }
+    viewModelScope.launch {
+      aiReviewRepository.setAiReviewEnabled(enabled)
+    }
+  }
+
+  fun selectReviewPeriod(period: ReviewPeriod) {
+    _reviewSelection.value = ReviewSelection(period = period, offset = 0)
+    _reviewRequestState.update { it.copy(errorMessageRes = null, errorMessageText = null) }
+  }
+
+  fun previousReviewPeriod() {
+    _reviewSelection.update { it.copy(offset = it.offset - 1) }
+    _reviewRequestState.update { it.copy(errorMessageRes = null, errorMessageText = null) }
+  }
+
+  fun nextReviewPeriod() {
+    _reviewSelection.update { it.copy(offset = (it.offset + 1).coerceAtMost(0)) }
+    _reviewRequestState.update { it.copy(errorMessageRes = null, errorMessageText = null) }
+  }
+
+  fun generatePeriodReview() {
+    if (_reviewRequestState.value.isGenerating) return
+
+    viewModelScope.launch {
+      if (!aiReviewEnabled.value) return@launch
+      if (authRepository.session.first() == null) {
+        _reviewRequestState.update {
+          it.copy(errorMessageRes = R.string.review_not_signed_in_error, errorMessageText = null)
+        }
+        return@launch
+      }
+
+      val selection = _reviewSelection.value
+      val window = ReviewPeriodCalculator.buildWindow(selection.period, selection.offset)
+      val periodEntries = ReviewPeriodCalculator.filterEntries(entries.value, window)
+      if (periodEntries.isEmpty()) return@launch
+
+      val stats = ReviewPeriodCalculator.computeStats(periodEntries, activePhotosByEntry.value)
+
+      val isOnline = runCatching { networkMonitor.isOnline.first() }.getOrDefault(false)
+      if (!isOnline) {
+        _reviewRequestState.update {
+          it.copy(errorMessageRes = R.string.review_offline_error, errorMessageText = null)
+        }
+        return@launch
+      }
+
+      _reviewRequestState.value = ReviewRequestState(isGenerating = true)
+      try {
+        when (val result = aiReviewRepository.generateReview(window, stats, periodEntries)) {
+          is ReviewResult.Success -> {
+            _reviewRequestState.value = ReviewRequestState(isGenerating = false)
+          }
+          ReviewResult.Offline -> {
+            _reviewRequestState.value = ReviewRequestState(
+              isGenerating = false,
+              errorMessageRes = R.string.review_offline_error,
+            )
+          }
+          ReviewResult.NotSignedIn -> {
+            _reviewRequestState.value = ReviewRequestState(
+              isGenerating = false,
+              errorMessageRes = R.string.review_not_signed_in_error,
+            )
+          }
+          ReviewResult.NotConfigured -> {
+            _reviewRequestState.value = ReviewRequestState(
+              isGenerating = false,
+              errorMessageRes = R.string.review_not_configured_error,
+            )
+          }
+          is ReviewResult.Error -> {
+            _reviewRequestState.value = ReviewRequestState(
+              isGenerating = false,
+              errorMessageRes = if (result.message == null) R.string.review_failed_error else null,
+              errorMessageText = result.message,
+            )
+          }
+          ReviewResult.NotEnabled, ReviewResult.NoEntries -> {
+            _reviewRequestState.value = ReviewRequestState(isGenerating = false)
+          }
+        }
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        _reviewRequestState.update { it.copy(isGenerating = false) }
+        throw e
+      } catch (_: Exception) {
+        _reviewRequestState.value = ReviewRequestState(
+          isGenerating = false,
+          errorMessageRes = R.string.review_failed_error,
+        )
+      }
     }
   }
 
@@ -983,6 +1154,7 @@ class JournalViewModel(
       syncRepository: JournalSyncRepository,
       aiReflectRepository: AiReflectRepository,
       aiCaptionRepository: AiCaptionRepository,
+      aiReviewRepository: AiReviewRepository,
       appUpdateManager: AppUpdateManager,
       networkMonitor: NetworkMonitor,
     ): ViewModelProvider.Factory =
@@ -996,6 +1168,7 @@ class JournalViewModel(
             syncRepository = syncRepository,
             aiReflectRepository = aiReflectRepository,
             aiCaptionRepository = aiCaptionRepository,
+            aiReviewRepository = aiReviewRepository,
             appUpdateManager = appUpdateManager,
             networkMonitor = networkMonitor,
           ) as T
