@@ -75,6 +75,8 @@ fun PhotoGallerySection(
   onCameraCaptured: (File, Uri, Boolean) -> Unit,
   onRemovePhoto: (JournalPhoto) -> Unit,
   onShowMessage: (Int) -> Unit,
+  onExternalAppFlowStarting: () -> Unit,
+  onCancelExternalAppFlow: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -103,8 +105,10 @@ fun PhotoGallerySection(
       pendingCameraPath = tempFile.absolutePath
       pendingCameraUriString = tempUri.toString()
       try {
+        onExternalAppFlowStarting()
         takePictureLauncher.launch(tempUri)
       } catch (_: ActivityNotFoundException) {
+        onCancelExternalAppFlow()
         pendingCameraPath = null
         pendingCameraUriString = null
         onCameraCaptured(tempFile, Uri.EMPTY, false)
@@ -173,12 +177,18 @@ fun PhotoGallerySection(
           val remaining = MAX_PHOTOS_PER_ENTRY - photos.size
           when {
             remaining <= 0 -> onShowMessage(R.string.photos_limit_reached)
-            remaining == 1 -> singlePhotoPicker.launch(
-              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-            )
-            else -> multiPhotoPicker.launch(
-              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-            )
+            remaining == 1 -> {
+              onExternalAppFlowStarting()
+              singlePhotoPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+              )
+            }
+            else -> {
+              onExternalAppFlowStarting()
+              multiPhotoPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+              )
+            }
           }
         },
         enabled = canAddMore,

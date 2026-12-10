@@ -23,6 +23,9 @@ interface JournalPhotoDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertPhotos(photos: List<JournalPhotoEntity>)
 
+  @Query("SELECT * FROM journal_photos WHERE isDeleted = 0 ORDER BY updatedAt ASC")
+  suspend fun getAllActivePhotosOnce(): List<JournalPhotoEntity>
+
   @Query("UPDATE journal_photos SET isDeleted = :isDeleted, updatedAt = :updatedAt WHERE id = :id")
   suspend fun setDeleted(id: String, isDeleted: Boolean, updatedAt: Long)
 }

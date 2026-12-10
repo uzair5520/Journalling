@@ -73,6 +73,8 @@ fun EntryDetailScreen(
   onCameraCaptured: (String, Int, File, Uri, Boolean) -> Unit,
   onRemovePhoto: (JournalPhoto) -> Unit,
   onShowMessage: (Int) -> Unit,
+  onExternalAppFlowStarting: () -> Unit,
+  onCancelExternalAppFlow: () -> Unit,
   onSaveClick: (JournalEntry, String, String, Mood, Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -259,6 +261,8 @@ fun EntryDetailScreen(
         },
         onRemovePhoto = onRemovePhoto,
         onShowMessage = onShowMessage,
+        onExternalAppFlowStarting = onExternalAppFlowStarting,
+        onCancelExternalAppFlow = onCancelExternalAppFlow,
       )
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
