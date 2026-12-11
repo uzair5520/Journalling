@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,9 +104,9 @@ fun EntryDetailScreen(
     return
   }
 
-  var title by remember(entry.id) { mutableStateOf(entry.title) }
-  var body by remember(entry.id) { mutableStateOf(entry.body) }
-  var selectedMood by remember(entry.id) { mutableStateOf(entry.mood) }
+  var title by rememberSaveable(entry.id) { mutableStateOf(entry.title) }
+  var body by rememberSaveable(entry.id) { mutableStateOf(entry.body) }
+  var selectedMood by rememberSaveable(entry.id) { mutableStateOf(entry.mood) }
 
   LaunchedEffect(entry.id, pendingCaption) {
     if (pendingCaption != null && pendingCaption.entryId == entry.id) {
@@ -128,6 +132,8 @@ fun EntryDetailScreen(
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,
     disabledIndicatorColor = Color.Transparent,
+    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
   )
 
   Column(
@@ -265,47 +271,65 @@ fun EntryDetailScreen(
         onCancelExternalAppFlow = onCancelExternalAppFlow,
       )
 
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-      TextField(
-        value = title,
-        onValueChange = { title = it },
-        placeholder = {
-          Text(
-            text = stringResource(R.string.new_entry_title_hint),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-          )
-        },
-        textStyle = MaterialTheme.typography.headlineMedium.copy(
-          color = MaterialTheme.colorScheme.onBackground,
+      Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+          containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
-        singleLine = true,
-        colors = transparentFieldColors,
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("entry_detail_title_input"),
-      )
-
-      TextField(
-        value = body,
-        onValueChange = { body = it },
-        placeholder = {
-          Text(
-            text = stringResource(R.string.new_entry_body_hint),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = MaterialTheme.shapes.medium,
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        ) {
+          TextField(
+            value = title,
+            onValueChange = { title = it },
+            placeholder = {
+              Text(
+                text = stringResource(R.string.new_entry_title_hint),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            },
+            textStyle = MaterialTheme.typography.headlineMedium.copy(
+              color = MaterialTheme.colorScheme.onSurface,
+            ),
+            singleLine = true,
+            colors = transparentFieldColors,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("entry_detail_title_input"),
           )
-        },
-        textStyle = MaterialTheme.typography.bodyLarge.copy(
-          color = MaterialTheme.colorScheme.onBackground,
-        ),
-        colors = transparentFieldColors,
-        modifier = Modifier
-          .fillMaxWidth()
-          .heightIn(min = 200.dp)
-          .testTag("entry_detail_body_input"),
-      )
+
+          HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            color = MaterialTheme.colorScheme.outlineVariant,
+          )
+
+          TextField(
+            value = body,
+            onValueChange = { body = it },
+            placeholder = {
+              Text(
+                text = stringResource(R.string.new_entry_body_hint),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            },
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+              color = MaterialTheme.colorScheme.onSurface,
+            ),
+            colors = transparentFieldColors,
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 200.dp)
+              .testTag("entry_detail_body_input"),
+          )
+        }
+      }
 
       Spacer(modifier = Modifier.height(16.dp))
     }

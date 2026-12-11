@@ -13,9 +13,6 @@ class DailyReminderRepository(
 ) {
   val config: Flow<DailyReminderConfig> = sessionStore.dailyReminderConfigFlow
 
-  fun canPostNotifications(): Boolean =
-    DailyReminderNotificationHelper.canPostNotifications(context)
-
   suspend fun setEnabled(enabled: Boolean): Boolean {
     if (enabled && !DailyReminderNotificationHelper.canPostNotifications(context)) {
       sessionStore.saveDailyReminderEnabled(enabled = false, clearNotifiedDay = false)

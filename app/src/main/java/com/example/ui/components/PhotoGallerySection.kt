@@ -57,6 +57,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.model.JournalPhoto
 import com.example.model.MAX_PHOTOS_PER_ENTRY
@@ -82,8 +83,11 @@ fun PhotoGallerySection(
   val context = LocalContext.current
   var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
   var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
-  var previewPhoto by remember { mutableStateOf<JournalPhoto?>(null) }
-  var showCaptionPhotoChooser by remember { mutableStateOf(false) }
+  var previewPhotoId by rememberSaveable { mutableStateOf<String?>(null) }
+  var showCaptionPhotoChooser by rememberSaveable { mutableStateOf(false) }
+  val previewPhoto = remember(photos, previewPhotoId) {
+    previewPhotoId?.let { id -> photos.firstOrNull { it.id == id } }
+  }
 
   val takePictureLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.TakePicture(),
@@ -275,13 +279,13 @@ fun PhotoGallerySection(
               .size(112.dp)
               .clip(MaterialTheme.shapes.medium)
               .background(MaterialTheme.colorScheme.surfaceVariant)
-              .clickable { previewPhoto = photo }
+              .clickable { previewPhotoId = photo.id }
               .testTag("photo_thumbnail_${photo.id}"),
           ) {
-            AsyncImage(
-              model = File(photo.filePath),
+            PhotoThumbnail(
+              photo = photo,
+              thumbnailSize = 112.dp,
               contentDescription = stringResource(R.string.photos_attached_cd),
-              contentScale = ContentScale.Crop,
               modifier = Modifier.fillMaxSize(),
             )
 
@@ -290,7 +294,6 @@ fun PhotoGallerySection(
               modifier = Modifier
                 .align(Alignment.TopEnd)
                 .size(48.dp)
-                .padding(6.dp)
                 .testTag("remove_photo_${photo.id}"),
             ) {
               Box(
@@ -316,8 +319,14 @@ fun PhotoGallerySection(
 
   val activePreview = previewPhoto
   if (activePreview != null) {
+    val previewRequest = remember(activePreview.filePath, context) {
+      ImageRequest.Builder(context)
+        .data(File(activePreview.filePath))
+        .size(1600)
+        .build()
+    }
     Dialog(
-      onDismissRequest = { previewPhoto = null },
+      onDismissRequest = { previewPhotoId = null },
       properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
       Surface(
@@ -326,16 +335,16 @@ fun PhotoGallerySection(
       ) {
         Box(modifier = Modifier.fillMaxSize()) {
           AsyncImage(
-            model = File(activePreview.filePath),
+            model = previewRequest,
             contentDescription = stringResource(R.string.photos_attached_cd),
             contentScale = ContentScale.Fit,
             modifier = Modifier
               .fillMaxSize()
-              .clickable { previewPhoto = null },
+              .clickable { previewPhotoId = null },
           )
 
           IconButton(
-            onClick = { previewPhoto = null },
+            onClick = { previewPhotoId = null },
             modifier = Modifier
               .align(Alignment.TopEnd)
               .padding(16.dp)
@@ -374,10 +383,10 @@ fun PhotoGallerySection(
               items = photos,
               key = { it.id },
             ) { photo ->
-              AsyncImage(
-                model = File(photo.filePath),
+              PhotoThumbnail(
+                photo = photo,
+                thumbnailSize = 80.dp,
                 contentDescription = stringResource(R.string.photos_attached_cd),
-                contentScale = ContentScale.Crop,
                 modifier = Modifier
                   .size(80.dp)
                   .clip(MaterialTheme.shapes.medium)

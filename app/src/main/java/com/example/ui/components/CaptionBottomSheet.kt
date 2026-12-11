@@ -36,15 +36,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.JournalPhoto
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,10 +108,10 @@ fun CaptionBottomSheet(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.Top,
       ) {
-        AsyncImage(
-          model = File(photo.filePath),
+        PhotoThumbnail(
+          photo = photo,
+          thumbnailSize = 72.dp,
           contentDescription = stringResource(R.string.photos_attached_cd),
-          contentScale = ContentScale.Crop,
           modifier = Modifier
             .size(72.dp)
             .clip(MaterialTheme.shapes.medium),

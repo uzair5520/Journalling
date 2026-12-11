@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,10 +43,10 @@ fun ExportCustomDateRangeDialog(
   onDismiss: () -> Unit,
   onApply: (Long?, Long?) -> Unit,
 ) {
-  var draftFromMillis by remember { mutableStateOf(initialFromMillis) }
-  var draftToMillis by remember { mutableStateOf(initialToMillis) }
-  var pickingFrom by remember { mutableStateOf(false) }
-  var pickingTo by remember { mutableStateOf(false) }
+  var draftFromMillis by rememberSaveable(initialFromMillis) { mutableStateOf(initialFromMillis) }
+  var draftToMillis by rememberSaveable(initialToMillis) { mutableStateOf(initialToMillis) }
+  var pickingFrom by rememberSaveable { mutableStateOf(false) }
+  var pickingTo by rememberSaveable { mutableStateOf(false) }
   val dateFormatter = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
 
   AlertDialog(
@@ -199,7 +200,7 @@ private fun ExportDateRow(
       ) {
         Icon(
           imageVector = Icons.Outlined.Close,
-          contentDescription = stringResource(R.string.entries_search_clear_cd),
+          contentDescription = stringResource(R.string.entries_clear_date_cd),
         )
       }
     }

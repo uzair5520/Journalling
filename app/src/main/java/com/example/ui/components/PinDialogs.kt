@@ -20,10 +20,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -40,9 +41,9 @@ fun CreatePinDialog(
   onDismiss: () -> Unit,
   onSavePin: (String) -> Unit,
 ) {
-  var pin by remember { mutableStateOf("") }
-  var confirmPin by remember { mutableStateOf("") }
-  var errorRes by remember { mutableStateOf<Int?>(null) }
+  var pin by rememberSaveable { mutableStateOf("") }
+  var confirmPin by rememberSaveable { mutableStateOf("") }
+  var errorRes by rememberSaveable { mutableStateOf<Int?>(null) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -135,7 +136,7 @@ fun VerifyPinDialog(
   onVerifyPin: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var pin by remember { mutableStateOf("") }
+  var pin by rememberSaveable { mutableStateOf("") }
   val isLockedOut = lockoutRemainingSeconds > 0L
 
   AlertDialog(
@@ -176,7 +177,11 @@ fun VerifyPinDialog(
           )
         } else if (state.remainingTries != null) {
           Text(
-            text = stringResource(R.string.pin_error_wrong_remaining, state.remainingTries),
+            text = pluralStringResource(
+              R.plurals.pin_error_wrong_remaining,
+              state.remainingTries,
+              state.remainingTries,
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.testTag("verify_pin_error"),
@@ -219,11 +224,11 @@ fun ForgotPinDialog(
   onSaveNewPin: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var password by remember { mutableStateOf("") }
-  var passwordVisible by remember { mutableStateOf(false) }
-  var newPin by remember { mutableStateOf("") }
-  var confirmPin by remember { mutableStateOf("") }
-  var pinFormatErrorRes by remember { mutableStateOf<Int?>(null) }
+  var password by rememberSaveable { mutableStateOf("") }
+  var passwordVisible by rememberSaveable { mutableStateOf(false) }
+  var newPin by rememberSaveable { mutableStateOf("") }
+  var confirmPin by rememberSaveable { mutableStateOf("") }
+  var pinFormatErrorRes by rememberSaveable { mutableStateOf<Int?>(null) }
 
   val canRecoverOnline = signedInEmail != null && isOnline && isSupabaseConfigured
 
@@ -310,7 +315,13 @@ fun ForgotPinDialog(
                   } else {
                     Icons.Outlined.Visibility
                   },
-                  contentDescription = null,
+                  contentDescription = stringResource(
+                    if (passwordVisible) {
+                      R.string.action_hide_password
+                    } else {
+                      R.string.action_show_password
+                    },
+                  ),
                 )
               }
             },

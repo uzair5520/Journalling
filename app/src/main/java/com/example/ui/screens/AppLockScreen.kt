@@ -40,12 +40,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -77,8 +79,8 @@ fun AppLockScreen(
 ) {
   val context = LocalContext.current
   val activity = remember(context) { context.findFragmentActivity() }
-  var pin by remember(uiState.lockSessionId) { mutableStateOf("") }
-  var showForgotDialog by remember { mutableStateOf(false) }
+  var pin by rememberSaveable(uiState.lockSessionId) { mutableStateOf("") }
+  var showForgotDialog by rememberSaveable { mutableStateOf(false) }
 
   val isLockedOut = uiState.lockoutRemainingSeconds > 0L
 
@@ -207,7 +209,11 @@ fun AppLockScreen(
           )
         } else if (uiState.remainingTries != null) {
           Text(
-            text = stringResource(R.string.pin_error_wrong_remaining, uiState.remainingTries),
+            text = pluralStringResource(
+              R.plurals.pin_error_wrong_remaining,
+              uiState.remainingTries,
+              uiState.remainingTries,
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error,
             textAlign = TextAlign.Center,

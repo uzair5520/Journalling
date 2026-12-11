@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import com.example.R
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 enum class ReviewPeriod(
@@ -143,13 +142,15 @@ object ReviewPeriodCalculator {
     periodEntries: List<JournalEntry>,
     photosByEntry: Map<String, List<JournalPhoto>>,
   ): ReviewPeriodStats {
-    val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    val activeDayKeys = HashSet<String>(periodEntries.size)
+    val cal = Calendar.getInstance()
+    val activeDayKeys = HashSet<Int>(periodEntries.size)
     val moodMap = LinkedHashMap<Mood, Int>()
     var totalPhotos = 0
 
     for (entry in periodEntries) {
-      activeDayKeys += dayFormat.format(Date(entry.dateMillis))
+      cal.timeInMillis = entry.dateMillis
+      val dayKey = (cal.get(Calendar.YEAR) * 1000) + cal.get(Calendar.DAY_OF_YEAR)
+      activeDayKeys += dayKey
       totalPhotos += photosByEntry[entry.id]?.size ?: 0
       moodMap[entry.mood] = (moodMap[entry.mood] ?: 0) + 1
     }

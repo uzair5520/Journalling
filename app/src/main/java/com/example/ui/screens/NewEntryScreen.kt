@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -78,6 +81,8 @@ fun NewEntryScreen(
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,
     disabledIndicatorColor = Color.Transparent,
+    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
   )
 
   Column(
@@ -194,47 +199,65 @@ fun NewEntryScreen(
         onCancelExternalAppFlow = onCancelExternalAppFlow,
       )
 
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-      TextField(
-        value = uiState.title,
-        onValueChange = onTitleChange,
-        placeholder = {
-          Text(
-            text = stringResource(R.string.new_entry_title_hint),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-          )
-        },
-        textStyle = MaterialTheme.typography.headlineMedium.copy(
-          color = MaterialTheme.colorScheme.onBackground,
+      Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+          containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
-        singleLine = true,
-        colors = transparentFieldColors,
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("entry_title_input"),
-      )
-
-      TextField(
-        value = uiState.body,
-        onValueChange = onBodyChange,
-        placeholder = {
-          Text(
-            text = stringResource(R.string.new_entry_body_hint),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = MaterialTheme.shapes.medium,
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        ) {
+          TextField(
+            value = uiState.title,
+            onValueChange = onTitleChange,
+            placeholder = {
+              Text(
+                text = stringResource(R.string.new_entry_title_hint),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            },
+            textStyle = MaterialTheme.typography.headlineMedium.copy(
+              color = MaterialTheme.colorScheme.onSurface,
+            ),
+            singleLine = true,
+            colors = transparentFieldColors,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("entry_title_input"),
           )
-        },
-        textStyle = MaterialTheme.typography.bodyLarge.copy(
-          color = MaterialTheme.colorScheme.onBackground,
-        ),
-        colors = transparentFieldColors,
-        modifier = Modifier
-          .fillMaxWidth()
-          .heightIn(min = 200.dp)
-          .testTag("entry_body_input"),
-      )
+
+          HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            color = MaterialTheme.colorScheme.outlineVariant,
+          )
+
+          TextField(
+            value = uiState.body,
+            onValueChange = onBodyChange,
+            placeholder = {
+              Text(
+                text = stringResource(R.string.new_entry_body_hint),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            },
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+              color = MaterialTheme.colorScheme.onSurface,
+            ),
+            colors = transparentFieldColors,
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 200.dp)
+              .testTag("entry_body_input"),
+          )
+        }
+      }
 
       Spacer(modifier = Modifier.height(16.dp))
     }

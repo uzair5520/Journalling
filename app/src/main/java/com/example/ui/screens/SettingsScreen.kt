@@ -71,6 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -170,11 +171,11 @@ fun SettingsScreen(
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
-  var passwordVisible by remember { mutableStateOf(false) }
-  var pinDialogStep by remember { mutableStateOf(PinSettingsDialogStep.NONE) }
-  var showReminderTimeDialog by remember { mutableStateOf(false) }
-  var reminderPermissionDenied by remember { mutableStateOf(false) }
-  var showExportCustomDateDialog by remember { mutableStateOf(false) }
+  var passwordVisible by rememberSaveable { mutableStateOf(false) }
+  var pinDialogStep by rememberSaveable { mutableStateOf(PinSettingsDialogStep.NONE) }
+  var showReminderTimeDialog by rememberSaveable { mutableStateOf(false) }
+  var reminderPermissionDenied by rememberSaveable { mutableStateOf(false) }
+  var showExportCustomDateDialog by rememberSaveable { mutableStateOf(false) }
 
   DisposableEffect(lifecycleOwner, context) {
     val observer = LifecycleEventObserver { _, event ->
@@ -371,12 +372,16 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("account_signed_in_email"),
                   )
+                  val formattedLastSyncedTime = remember(authState.lastSyncedAtMillis) {
+                    authState.lastSyncedAtMillis?.let { millis ->
+                      SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(millis))
+                    }
+                  }
                   val lastSyncedText = if (authState.isSyncing) {
                     stringResource(R.string.settings_account_syncing)
                   } else {
-                    val formattedTime = authState.lastSyncedAtMillis?.let { millis ->
-                      SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(millis))
-                    } ?: stringResource(R.string.settings_account_last_synced_never)
+                    val formattedTime = formattedLastSyncedTime
+                      ?: stringResource(R.string.settings_account_last_synced_never)
                     stringResource(R.string.settings_account_last_synced, formattedTime)
                   }
                   Text(
@@ -503,7 +508,13 @@ fun SettingsScreen(
                       } else {
                         Icons.Outlined.Visibility
                       },
-                      contentDescription = null,
+                      contentDescription = stringResource(
+                        if (passwordVisible) {
+                          R.string.action_hide_password
+                        } else {
+                          R.string.action_show_password
+                        },
+                      ),
                     )
                   }
                 },
@@ -1566,7 +1577,7 @@ fun SettingsScreen(
       initialMinute = dailyReminderConfig.minute,
       is24Hour = DateFormat.is24HourFormat(context),
     )
-    var useKeyboardInput by remember { mutableStateOf(false) }
+    var useKeyboardInput by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
       onDismissRequest = { showReminderTimeDialog = false },
@@ -1586,7 +1597,7 @@ fun SettingsScreen(
           ) {
             Icon(
               imageVector = if (useKeyboardInput) Icons.Outlined.Schedule else Icons.Outlined.Keyboard,
-              contentDescription = stringResource(R.string.settings_reminder_time_label),
+              contentDescription = stringResource(R.string.settings_reminder_switch_input_cd),
             )
           }
         }

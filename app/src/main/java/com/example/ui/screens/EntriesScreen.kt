@@ -47,22 +47,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.DateFilterOption
 import com.example.model.EntriesDateFilter
@@ -71,7 +70,7 @@ import com.example.model.EntriesFilterUtils
 import com.example.model.JournalEntry
 import com.example.model.JournalPhoto
 import com.example.model.Mood
-import java.io.File
+import com.example.ui.components.PhotoThumbnail
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -90,7 +89,8 @@ fun EntriesScreen(
   onNavigateToNewEntry: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  var showCustomDateDialog by remember { mutableStateOf(false) }
+  var showCustomDateDialog by rememberSaveable { mutableStateOf(false) }
+  val entryDateFormatter = remember { SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault()) }
 
   Column(
     modifier = modifier
@@ -225,14 +225,16 @@ fun EntriesScreen(
           key = { it.id },
         ) { entry ->
           val entryPhotos = photosByEntry[entry.id].orEmpty()
-          key(entry.id, entry.updatedAt) {
-            SwipeableEntryItem(
-              entry = entry,
-              photos = entryPhotos,
-              onClick = { onEntryClick(entry.id) },
-              onDelete = { onDeleteEntry(entry) },
-            )
+          val formattedDate = remember(entry.dateMillis, entryDateFormatter) {
+            entryDateFormatter.format(Date(entry.dateMillis))
           }
+          SwipeableEntryItem(
+            entry = entry,
+            formattedDate = formattedDate,
+            photos = entryPhotos,
+            onClick = { onEntryClick(entry.id) },
+            onDelete = { onDeleteEntry(entry) },
+          )
         }
       }
     }
@@ -364,10 +366,10 @@ private fun CustomDateRangeDialog(
   onDismiss: () -> Unit,
   onApply: (Long?, Long?) -> Unit,
 ) {
-  var draftFromMillis by remember { mutableStateOf(initialFromMillis) }
-  var draftToMillis by remember { mutableStateOf(initialToMillis) }
-  var pickingFrom by remember { mutableStateOf(false) }
-  var pickingTo by remember { mutableStateOf(false) }
+  var draftFromMillis by rememberSaveable { mutableStateOf(initialFromMillis) }
+  var draftToMillis by rememberSaveable { mutableStateOf(initialToMillis) }
+  var pickingFrom by rememberSaveable { mutableStateOf(false) }
+  var pickingTo by rememberSaveable { mutableStateOf(false) }
   val dateFormatter = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
 
   AlertDialog(
@@ -521,7 +523,7 @@ private fun DateRangePickerRow(
       ) {
         Icon(
           imageVector = Icons.Outlined.Close,
-          contentDescription = stringResource(R.string.entries_search_clear_cd),
+          contentDescription = stringResource(R.string.entries_clear_date_cd),
         )
       }
     }
@@ -656,6 +658,7 @@ private fun FilteredEmptyCard(onClearFilters: () -> Unit) {
 @Composable
 private fun SwipeableEntryItem(
   entry: JournalEntry,
+  formattedDate: String,
   photos: List<JournalPhoto>,
   onClick: () -> Unit,
   onDelete: () -> Unit,
@@ -670,6 +673,12 @@ private fun SwipeableEntryItem(
       }
     },
   )
+
+  LaunchedEffect(entry.updatedAt) {
+    if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
+      dismissState.reset()
+    }
+  }
 
   SwipeToDismissBox(
     state = dismissState,
@@ -694,6 +703,7 @@ private fun SwipeableEntryItem(
   ) {
     EntryCard(
       entry = entry,
+      formattedDate = formattedDate,
       photos = photos,
       onClick = onClick,
     )
@@ -703,12 +713,10 @@ private fun SwipeableEntryItem(
 @Composable
 private fun EntryCard(
   entry: JournalEntry,
+  formattedDate: String,
   photos: List<JournalPhoto>,
   onClick: () -> Unit,
 ) {
-  val formattedDate = remember(entry.dateMillis) {
-    SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault()).format(Date(entry.dateMillis))
-  }
 
   Card(
     onClick = onClick,
@@ -788,14 +796,13 @@ private fun EntryCard(
             items = photos,
             key = { it.id },
           ) { photo ->
-            AsyncImage(
-              model = File(photo.filePath),
+            PhotoThumbnail(
+              photo = photo,
+              thumbnailSize = 56.dp,
               contentDescription = stringResource(R.string.photos_attached_cd),
-              contentScale = ContentScale.Crop,
               modifier = Modifier
                 .size(56.dp)
-                .clip(MaterialTheme.shapes.small)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .clip(MaterialTheme.shapes.small),
             )
           }
         }

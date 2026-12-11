@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,8 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -36,6 +36,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -58,21 +59,30 @@ fun ReviewScreen(
   onGenerateReviewClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Column(
+  val cardWidthModifier = Modifier
+    .fillMaxWidth()
+    .widthIn(max = 600.dp)
+  val sortedMoods = remember(uiState.stats.moodCounts) {
+    uiState.stats.moodCounts.entries.sortedByDescending { it.value }
+  }
+  val canRequestAiReview = uiState.aiReviewEnabled && uiState.isSignedIn
+  val cachedReview = uiState.cachedReview
+  val errorMessage = uiState.errorMessageText
+    ?: uiState.errorMessageRes?.let { stringResource(it) }
+
+  LazyColumn(
     modifier = modifier
       .fillMaxSize()
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal = 24.dp, vertical = 20.dp)
       .testTag("review_screen"),
+    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+    verticalArrangement = Arrangement.spacedBy(18.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .widthIn(max = 600.dp),
-      verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    item(key = "review_header") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
         Text(
           text = stringResource(R.string.review_title),
           style = MaterialTheme.typography.headlineLarge,
@@ -84,11 +94,11 @@ fun ReviewScreen(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
+    }
 
+    item(key = "review_period_selector") {
       SingleChoiceSegmentedButtonRow(
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("review_period_selector"),
+        modifier = cardWidthModifier.testTag("review_period_selector"),
       ) {
         ReviewPeriod.entries.forEachIndexed { index, period ->
           SegmentedButton(
@@ -103,9 +113,11 @@ fun ReviewScreen(
           )
         }
       }
+    }
 
+    item(key = "review_period_navigator") {
       Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = cardWidthModifier,
         colors = CardDefaults.cardColors(
           containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -150,11 +162,11 @@ fun ReviewScreen(
           }
         }
       }
+    }
 
+    item(key = "review_stats_card") {
       Card(
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("review_stats_card"),
+        modifier = cardWidthModifier.testTag("review_stats_card"),
         colors = CardDefaults.cardColors(
           containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -214,9 +226,6 @@ fun ReviewScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
 
-              val sortedMoods = uiState.stats.moodCounts.entries
-                .sortedByDescending { it.value }
-
               FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -230,40 +239,42 @@ fun ReviewScreen(
           }
         }
       }
+    }
 
-      val canRequestAiReview = uiState.aiReviewEnabled && uiState.isSignedIn
-      val cachedReview = uiState.cachedReview
-
-      val errorMessage = uiState.errorMessageText
-        ?: uiState.errorMessageRes?.let { stringResource(it) }
-      if (errorMessage != null) {
+    if (errorMessage != null) {
+      item(key = "review_error") {
         Text(
           text = errorMessage,
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.error,
-          modifier = Modifier.testTag("review_error_text"),
+          modifier = cardWidthModifier.testTag("review_error_text"),
         )
       }
+    }
 
-      if (cachedReview != null) {
-        AiReviewResultCard(review = cachedReview)
+    if (cachedReview != null) {
+      item(key = "review_result_${cachedReview.periodKey}") {
+        AiReviewResultCard(
+          review = cachedReview,
+          modifier = cardWidthModifier,
+        )
       }
+    }
 
-      if (canRequestAiReview) {
+    if (canRequestAiReview) {
+      item(key = "review_ai_action") {
         if (cachedReview == null && uiState.stats.entryCount == 0) {
           Text(
             text = stringResource(R.string.review_need_entries_note),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("review_need_entries_note"),
+            modifier = cardWidthModifier.testTag("review_need_entries_note"),
           )
         } else if (cachedReview == null) {
           Button(
             onClick = onGenerateReviewClick,
             enabled = !uiState.isGenerating && uiState.stats.entryCount > 0,
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("review_generate_button"),
+            modifier = cardWidthModifier.testTag("review_generate_button"),
           ) {
             if (uiState.isGenerating) {
               CircularProgressIndicator(
@@ -287,9 +298,7 @@ fun ReviewScreen(
           OutlinedButton(
             onClick = onGenerateReviewClick,
             enabled = !uiState.isGenerating && uiState.stats.entryCount > 0,
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("review_regenerate_button"),
+            modifier = cardWidthModifier.testTag("review_regenerate_button"),
           ) {
             if (uiState.isGenerating) {
               CircularProgressIndicator(
@@ -310,7 +319,9 @@ fun ReviewScreen(
           }
         }
       }
+    }
 
+    item(key = "review_bottom_spacer") {
       Spacer(modifier = Modifier.height(8.dp))
     }
   }
@@ -378,11 +389,12 @@ private fun MoodCountPill(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AiReviewResultCard(review: PeriodReviewContent) {
+private fun AiReviewResultCard(
+  review: PeriodReviewContent,
+  modifier: Modifier = Modifier,
+) {
   Card(
-    modifier = Modifier
-      .fillMaxWidth()
-      .testTag("review_result_card"),
+    modifier = modifier.testTag("review_result_card"),
     colors = CardDefaults.cardColors(
       containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ),

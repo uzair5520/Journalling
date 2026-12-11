@@ -225,8 +225,13 @@ class AppUpdateManager(
   }
 
   fun createUnknownSourcesIntent(): Intent {
+    val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES
+    } else {
+      Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+    }
     return Intent(
-      Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+      action,
       Uri.parse("package:${context.packageName}"),
     ).apply {
       addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

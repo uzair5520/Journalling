@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -84,7 +85,7 @@ class AiReviewRepository(
           generatedAtMillis = dto.generatedAtMillis,
         )
       }
-    }
+    }.flowOn(Dispatchers.Default)
 
   private val reviewClient by lazy {
     authRepository.okHttpClient.newBuilder()
