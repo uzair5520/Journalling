@@ -27,11 +27,13 @@ import com.example.data.JournalRepository
 import com.example.data.JournalSyncRepository
 import com.example.data.NetworkMonitor
 import com.example.data.SupabaseAuthRepository
+import com.example.data.TradeRepository
 import com.example.data.local.JournalDatabase
 import com.example.data.local.PhotoStorageManager
 import com.example.data.local.SessionStore
 import com.example.ui.JournalApp
 import com.example.ui.JournalViewModel
+import com.example.ui.TradeViewModel
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.theme.JournalTheme
 import kotlinx.coroutines.launch
@@ -51,9 +53,14 @@ class MainActivity : FragmentActivity() {
     )
     val photoStorage = PhotoStorageManager(applicationContext)
     val sessionStore = SessionStore(applicationContext)
+    val tradeRepository = TradeRepository(
+      tradeDao = database.tradeDao(),
+      sessionStore = sessionStore,
+    )
     val authRepository = SupabaseAuthRepository(sessionStore)
     val syncRepository = JournalSyncRepository(
       journalRepository = repository,
+      tradeRepository = tradeRepository,
       photoStorage = photoStorage,
       authRepository = authRepository,
       sessionStore = sessionStore,
@@ -105,6 +112,14 @@ class MainActivity : FragmentActivity() {
       ),
     )[JournalViewModel::class.java]
     journalViewModel = viewModel
+    val tradeViewModel = ViewModelProvider(
+      this,
+      TradeViewModel.Factory.create(
+        repository = tradeRepository,
+        moshi = authRepository.moshi,
+        onTradesChanged = viewModel::triggerSilentSyncIfSignedIn,
+      ),
+    )[TradeViewModel::class.java]
 
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -255,6 +270,7 @@ class MainActivity : FragmentActivity() {
             onUpdateEntry = viewModel::updateEntry,
             onDeleteEntry = viewModel::softDeleteEntry,
             onRestoreEntry = viewModel::restoreEntry,
+            tradeViewModel = tradeViewModel,
           )
         }
       }

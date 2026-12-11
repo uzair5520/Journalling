@@ -12,6 +12,10 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppLockConfig
 import com.example.model.DailyReminderConfig
 import com.example.model.LockDelayOption
+import com.example.model.SessionRule
+import com.example.model.SessionWindow
+import com.example.model.TradingSession
+import com.example.model.TradingSessionsConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -124,6 +128,41 @@ class SessionStore(private val context: Context) {
 
   val dailyReminderLastNotifiedDayFlow: Flow<String?> = context.sessionDataStore.data.map { prefs ->
     prefs[KEY_DAILY_REMINDER_LAST_NOTIFIED_DAY]
+  }
+
+  val tradingSessionsConfigFlow: Flow<TradingSessionsConfig> = context.sessionDataStore.data.map { prefs ->
+    fun readWindow(
+      startKey: Preferences.Key<Int>,
+      endKey: Preferences.Key<Int>,
+      fallback: SessionWindow,
+    ): SessionWindow {
+      val maxMinute = SessionWindow.MINUTES_PER_DAY - 1
+      val start = (prefs[startKey] ?: fallback.startMinute).coerceIn(0, maxMinute)
+      val end = (prefs[endKey] ?: fallback.endMinute).coerceIn(0, maxMinute)
+      return SessionWindow(startMinute = start, endMinute = end)
+    }
+
+    TradingSessionsConfig(
+      asia = SessionRule(
+        session = TradingSession.ASIA,
+        sessionWindow = readWindow(KEY_ASIA_START, KEY_ASIA_END, TradingSessionsConfig.DEFAULT_ASIA.sessionWindow),
+        killZoneWindow = readWindow(KEY_ASIA_KZ_START, KEY_ASIA_KZ_END, TradingSessionsConfig.DEFAULT_ASIA.killZoneWindow),
+      ),
+      london = SessionRule(
+        session = TradingSession.LONDON,
+        sessionWindow = readWindow(KEY_LONDON_START, KEY_LONDON_END, TradingSessionsConfig.DEFAULT_LONDON.sessionWindow),
+        killZoneWindow = readWindow(KEY_LONDON_KZ_START, KEY_LONDON_KZ_END, TradingSessionsConfig.DEFAULT_LONDON.killZoneWindow),
+      ),
+      newYork = SessionRule(
+        session = TradingSession.NEW_YORK,
+        sessionWindow = readWindow(KEY_NY_START, KEY_NY_END, TradingSessionsConfig.DEFAULT_NEW_YORK.sessionWindow),
+        killZoneWindow = readWindow(KEY_NY_KZ_START, KEY_NY_KZ_END, TradingSessionsConfig.DEFAULT_NEW_YORK.killZoneWindow),
+      ),
+    )
+  }
+
+  val tradeDraftJsonFlow: Flow<String?> = context.sessionDataStore.data.map { prefs ->
+    prefs[KEY_TRADE_DRAFT_JSON]
   }
 
   suspend fun saveSession(session: UserSession) {
@@ -252,6 +291,53 @@ class SessionStore(private val context: Context) {
     }
   }
 
+  suspend fun saveTradingSessionsConfig(config: TradingSessionsConfig) {
+    val maxMinute = SessionWindow.MINUTES_PER_DAY - 1
+    context.sessionDataStore.edit { prefs ->
+      prefs[KEY_ASIA_START] = config.asia.sessionWindow.startMinute.coerceIn(0, maxMinute)
+      prefs[KEY_ASIA_END] = config.asia.sessionWindow.endMinute.coerceIn(0, maxMinute)
+      prefs[KEY_ASIA_KZ_START] = config.asia.killZoneWindow.startMinute.coerceIn(0, maxMinute)
+      prefs[KEY_ASIA_KZ_END] = config.asia.killZoneWindow.endMinute.coerceIn(0, maxMinute)
+      prefs[KEY_LONDON_START] = config.london.sessionWindow.startMinute.coerceIn(0, maxMinute)
+      prefs[KEY_LONDON_END] = config.london.sessionWindow.endMinute.coerceIn(0, maxMinute)
+      prefs[KEY_LONDON_KZ_START] = config.london.killZoneWindow.startMinute.coerceIn(0, maxMinute)
+      prefs[KEY_LONDON_KZ_END] = config.london.killZoneWindow.endMinute.coerceIn(0, maxMinute)
+      prefs[KEY_NY_START] = config.newYork.sessionWindow.startMinute.coerceIn(0, maxMinute)
+      prefs[KEY_NY_END] = config.newYork.sessionWindow.endMinute.coerceIn(0, maxMinute)
+      prefs[KEY_NY_KZ_START] = config.newYork.killZoneWindow.startMinute.coerceIn(0, maxMinute)
+      prefs[KEY_NY_KZ_END] = config.newYork.killZoneWindow.endMinute.coerceIn(0, maxMinute)
+    }
+  }
+
+  suspend fun resetTradingSessionsConfig() {
+    context.sessionDataStore.edit { prefs ->
+      prefs.remove(KEY_ASIA_START)
+      prefs.remove(KEY_ASIA_END)
+      prefs.remove(KEY_ASIA_KZ_START)
+      prefs.remove(KEY_ASIA_KZ_END)
+      prefs.remove(KEY_LONDON_START)
+      prefs.remove(KEY_LONDON_END)
+      prefs.remove(KEY_LONDON_KZ_START)
+      prefs.remove(KEY_LONDON_KZ_END)
+      prefs.remove(KEY_NY_START)
+      prefs.remove(KEY_NY_END)
+      prefs.remove(KEY_NY_KZ_START)
+      prefs.remove(KEY_NY_KZ_END)
+    }
+  }
+
+  suspend fun saveTradeDraftJson(json: String) {
+    context.sessionDataStore.edit { prefs ->
+      prefs[KEY_TRADE_DRAFT_JSON] = json
+    }
+  }
+
+  suspend fun clearTradeDraftJson() {
+    context.sessionDataStore.edit { prefs ->
+      prefs.remove(KEY_TRADE_DRAFT_JSON)
+    }
+  }
+
   suspend fun clearSession() {
     context.sessionDataStore.edit { prefs ->
       prefs.remove(KEY_USER_ID)
@@ -288,5 +374,18 @@ class SessionStore(private val context: Context) {
     val KEY_DAILY_REMINDER_HOUR = intPreferencesKey("daily_reminder_hour")
     val KEY_DAILY_REMINDER_MINUTE = intPreferencesKey("daily_reminder_minute")
     val KEY_DAILY_REMINDER_LAST_NOTIFIED_DAY = stringPreferencesKey("daily_reminder_last_notified_day")
+    val KEY_ASIA_START = intPreferencesKey("trade_session_asia_start")
+    val KEY_ASIA_END = intPreferencesKey("trade_session_asia_end")
+    val KEY_ASIA_KZ_START = intPreferencesKey("trade_session_asia_kz_start")
+    val KEY_ASIA_KZ_END = intPreferencesKey("trade_session_asia_kz_end")
+    val KEY_LONDON_START = intPreferencesKey("trade_session_london_start")
+    val KEY_LONDON_END = intPreferencesKey("trade_session_london_end")
+    val KEY_LONDON_KZ_START = intPreferencesKey("trade_session_london_kz_start")
+    val KEY_LONDON_KZ_END = intPreferencesKey("trade_session_london_kz_end")
+    val KEY_NY_START = intPreferencesKey("trade_session_ny_start")
+    val KEY_NY_END = intPreferencesKey("trade_session_ny_end")
+    val KEY_NY_KZ_START = intPreferencesKey("trade_session_ny_kz_start")
+    val KEY_NY_KZ_END = intPreferencesKey("trade_session_ny_kz_end")
+    val KEY_TRADE_DRAFT_JSON = stringPreferencesKey("trade_form_draft_json")
   }
 }

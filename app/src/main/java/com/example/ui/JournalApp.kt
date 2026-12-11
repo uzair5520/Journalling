@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
@@ -55,6 +56,8 @@ import com.example.ui.screens.EntryDetailScreen
 import com.example.ui.screens.NewEntryScreen
 import com.example.ui.screens.ReviewScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TradeFormScreen
+import com.example.ui.screens.TradesScreen
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import java.io.File
@@ -147,13 +150,27 @@ fun JournalApp(
   onUpdateEntry: (JournalEntry, String, String, Mood, Boolean, () -> Unit) -> Unit,
   onDeleteEntry: (JournalEntry) -> Unit,
   onRestoreEntry: (String) -> Unit,
+  tradeViewModel: TradeViewModel,
   modifier: Modifier = Modifier,
 ) {
   var currentTab by rememberSaveable { mutableStateOf(JournalDestination.Entries) }
   var selectedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
-  val isDetailScreen = selectedEntryId != null
+  var isTradeFormOpen by rememberSaveable { mutableStateOf(false) }
+  var editingTradeId by rememberSaveable { mutableStateOf<String?>(null) }
+  val isDetailScreen = selectedEntryId != null || isTradeFormOpen
   val snackbarHostState = remember { SnackbarHostState() }
   val context = LocalContext.current
+
+  val trades by tradeViewModel.trades.collectAsStateWithLifecycle()
+  val tradingSessionsConfig by tradeViewModel.sessionsConfig.collectAsStateWithLifecycle()
+  val hasNewTradeDraft by tradeViewModel.hasNewTradeDraft.collectAsStateWithLifecycle()
+  val tradeFormState by tradeViewModel.formState.collectAsStateWithLifecycle()
+
+  LaunchedEffect(isTradeFormOpen, editingTradeId) {
+    if (isTradeFormOpen) {
+      tradeViewModel.ensureFormLoaded(editingTradeId)
+    }
+  }
 
   if (!isDetailScreen && currentTab != JournalDestination.Entries) {
     BackHandler { currentTab = JournalDestination.Entries }
@@ -199,9 +216,58 @@ fun JournalApp(
     }
   }
 
+  LaunchedEffect(tradeViewModel.feedback) {
+    tradeViewModel.feedback.collect { feedback ->
+      snackbarHostState.currentSnackbarData?.dismiss()
+      when (feedback) {
+        TradeFeedback.Saved ->
+          snackbarHostState.showSnackbar(context.getString(R.string.trade_saved_message))
+        TradeFeedback.Updated ->
+          snackbarHostState.showSnackbar(context.getString(R.string.trade_updated_message))
+        TradeFeedback.MissingInstrument ->
+          snackbarHostState.showSnackbar(context.getString(R.string.trade_instrument_required_error))
+        TradeFeedback.Error ->
+          snackbarHostState.showSnackbar(context.getString(R.string.trade_save_error))
+        TradeFeedback.SessionsReset ->
+          snackbarHostState.showSnackbar(context.getString(R.string.settings_trading_sessions_reset_message))
+        is TradeFeedback.Deleted -> {
+          val result = snackbarHostState.showSnackbar(
+            message = context.getString(R.string.trade_deleted_message),
+            actionLabel = context.getString(R.string.action_undo),
+            duration = SnackbarDuration.Short,
+          )
+          if (result == SnackbarResult.ActionPerformed) {
+            tradeViewModel.restoreTrade(feedback.tradeId)
+          }
+        }
+      }
+    }
+  }
+
   val navigateToTab: (JournalDestination) -> Unit = { destination ->
     selectedEntryId = null
+    isTradeFormOpen = false
+    editingTradeId = null
     currentTab = destination
+  }
+
+  val openNewTradeForm: () -> Unit = {
+    selectedEntryId = null
+    editingTradeId = null
+    isTradeFormOpen = true
+    tradeViewModel.openNewTrade()
+  }
+
+  val openEditTradeForm: (String) -> Unit = { tradeId ->
+    selectedEntryId = null
+    editingTradeId = tradeId
+    isTradeFormOpen = true
+    tradeViewModel.openEditTrade(tradeId)
+  }
+
+  val closeTradeForm: () -> Unit = {
+    isTradeFormOpen = false
+    editingTradeId = null
   }
 
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -243,6 +309,15 @@ fun JournalApp(
           JournalScreenContent(
             currentTab = currentTab,
             selectedEntryId = selectedEntryId,
+            isTradeFormOpen = isTradeFormOpen,
+            trades = trades,
+            tradingSessionsConfig = tradingSessionsConfig,
+            hasNewTradeDraft = hasNewTradeDraft,
+            tradeFormState = tradeFormState,
+            tradeViewModel = tradeViewModel,
+            onNewTradeClick = openNewTradeForm,
+            onTradeClick = openEditTradeForm,
+            onCloseTradeForm = closeTradeForm,
             themeMode = themeMode,
             onThemeModeChange = onThemeModeChange,
             aiReflectEnabled = aiReflectEnabled,
@@ -349,7 +424,14 @@ fun JournalApp(
                       contentDescription = stringResource(destination.labelRes),
                     )
                   },
-                  label = { Text(text = stringResource(destination.labelRes)) },
+                  label = {
+                    Text(
+                      text = stringResource(destination.labelRes),
+                      maxLines = 1,
+                      softWrap = false,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  },
                   modifier = Modifier.testTag(destination.testTag),
                 )
               }
@@ -360,6 +442,15 @@ fun JournalApp(
         JournalScreenContent(
           currentTab = currentTab,
           selectedEntryId = selectedEntryId,
+          isTradeFormOpen = isTradeFormOpen,
+          trades = trades,
+          tradingSessionsConfig = tradingSessionsConfig,
+          hasNewTradeDraft = hasNewTradeDraft,
+          tradeFormState = tradeFormState,
+          tradeViewModel = tradeViewModel,
+          onNewTradeClick = openNewTradeForm,
+          onTradeClick = openEditTradeForm,
+          onCloseTradeForm = closeTradeForm,
           themeMode = themeMode,
           onThemeModeChange = onThemeModeChange,
           aiReflectEnabled = aiReflectEnabled,
@@ -469,6 +560,15 @@ fun JournalApp(
 private fun JournalScreenContent(
   currentTab: JournalDestination,
   selectedEntryId: String?,
+  isTradeFormOpen: Boolean,
+  trades: List<com.example.model.Trade>,
+  tradingSessionsConfig: com.example.model.TradingSessionsConfig,
+  hasNewTradeDraft: Boolean,
+  tradeFormState: TradeFormState,
+  tradeViewModel: TradeViewModel,
+  onNewTradeClick: () -> Unit,
+  onTradeClick: (String) -> Unit,
+  onCloseTradeForm: () -> Unit,
   themeMode: ThemeMode,
   onThemeModeChange: (ThemeMode) -> Unit,
   aiReflectEnabled: Boolean,
@@ -582,6 +682,21 @@ private fun JournalScreenContent(
           onUpdateEntry(original, title, body, mood, hasPhotos, onCloseDetail)
         },
       )
+    } else if (isTradeFormOpen) {
+      TradeFormScreen(
+        state = tradeFormState,
+        onUpdate = tradeViewModel::updateForm,
+        onUpdateEntryTime = tradeViewModel::updateEntryTime,
+        onSelectSessionManual = tradeViewModel::selectSessionManual,
+        onSetInKillZoneManual = tradeViewModel::setInKillZoneManual,
+        onResetSessionToAuto = tradeViewModel::resetSessionToAuto,
+        onToggleMistake = tradeViewModel::toggleMistake,
+        onAddCustomMistake = tradeViewModel::addCustomMistake,
+        onPersistDraftImmediately = tradeViewModel::persistDraftImmediately,
+        onDiscardDraft = tradeViewModel::discardActiveDraft,
+        onBackClick = onCloseTradeForm,
+        onSaveClick = { tradeViewModel.saveTrade(onSaved = onCloseTradeForm) },
+      )
     } else {
       when (currentTab) {
         JournalDestination.Entries -> EntriesScreen(
@@ -614,6 +729,14 @@ private fun JournalScreenContent(
           onExternalAppFlowStarting = onExternalAppFlowStarting,
           onCancelExternalAppFlow = onCancelExternalAppFlow,
           onSaveClick = onSaveClick,
+        )
+        JournalDestination.Trades -> TradesScreen(
+          trades = trades,
+          hasNewTradeDraft = hasNewTradeDraft,
+          onNewTradeClick = onNewTradeClick,
+          onDiscardDraftClick = tradeViewModel::discardSavedNewDraft,
+          onTradeClick = onTradeClick,
+          onDeleteTrade = tradeViewModel::softDeleteTrade,
         )
         JournalDestination.Review -> ReviewScreen(
           uiState = reviewState,
@@ -668,6 +791,9 @@ private fun JournalScreenContent(
           onSignUpClick = onSignUpClick,
           onLogOutClick = onLogOutClick,
           onSyncNowClick = onSyncNowClick,
+          tradingSessionsConfig = tradingSessionsConfig,
+          onUpdateTradingSessionRule = tradeViewModel::updateSessionRule,
+          onResetTradingSessions = tradeViewModel::resetSessionRulesToDefault,
         )
       }
     }

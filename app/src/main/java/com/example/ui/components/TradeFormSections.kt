@@ -1,0 +1,1240 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.AssetClass
+import com.example.model.STANDARD_TRADE_MISTAKES
+import com.example.model.TradeCalculator
+import com.example.model.TradeComputedMetrics
+import com.example.model.TradeDirection
+import com.example.model.TradeOutcome
+import com.example.model.TradeSessionClassifier
+import com.example.model.TradeStatus
+import com.example.model.TradingSession
+import com.example.ui.TradeFormState
+import com.example.ui.theme.LocalTradeColors
+import java.math.BigDecimal
+import kotlin.math.roundToInt
+
+@Composable
+fun CollapsibleTradeSectionCard(
+  stepNumber: Int,
+  title: String,
+  summary: String?,
+  expanded: Boolean,
+  onToggleExpanded: () -> Unit,
+  headerTestTag: String,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  val rotation by animateFloatAsState(
+    targetValue = if (expanded) 180f else 0f,
+    animationSpec = tween(durationMillis = 200),
+    label = "section_chevron_rotation",
+  )
+
+  Card(
+    modifier = Modifier.fillMaxWidth(),
+    colors = CardDefaults.cardColors(
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    shape = MaterialTheme.shapes.medium,
+  ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .defaultMinSize(minHeight = 56.dp)
+          .clickable(onClick = onToggleExpanded)
+          .padding(horizontal = 16.dp, vertical = 14.dp)
+          .testTag(headerTestTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Box(
+          modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = stepNumber.toString(),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+          )
+        }
+
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          if (!expanded && !summary.isNullOrBlank()) {
+            Text(
+              text = summary,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        Icon(
+          imageVector = Icons.Outlined.ExpandMore,
+          contentDescription = stringResource(
+            if (expanded) R.string.trade_section_collapse_cd else R.string.trade_section_expand_cd,
+          ),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.rotate(rotation),
+        )
+      }
+
+      AnimatedVisibility(visible = expanded) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 18.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          content()
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun TradeIdentificationSectionContent(
+  state: TradeFormState,
+  onOpenTradeDatePicker: () -> Unit,
+  onUpdate: ((TradeFormState) -> TradeFormState) -> Unit,
+  onSelectSessionManual: (TradingSession?) -> Unit,
+  onSetInKillZoneManual: (Boolean) -> Unit,
+  onResetSessionToAuto: () -> Unit,
+) {
+  Surface(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(MaterialTheme.shapes.small)
+      .clickable(onClick = onOpenTradeDatePicker)
+      .testTag("trade_date_picker_row"),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    shape = MaterialTheme.shapes.small,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .defaultMinSize(minHeight = 52.dp)
+        .padding(horizontal = 14.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Outlined.CalendarToday,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(18.dp),
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.trade_field_date_required),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          text = TradeSessionClassifier.formatKarachiDate(state.tradeDateMillis),
+          style = MaterialTheme.typography.bodyLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
+      Text(
+        text = stringResource(R.string.entries_custom_date_pick),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+      )
+    }
+  }
+
+  OutlinedTextField(
+    value = state.instrument,
+    onValueChange = { value ->
+      onUpdate { it.copy(instrument = value, showInstrumentError = false) }
+    },
+    label = { Text(text = stringResource(R.string.trade_field_instrument_required)) },
+    placeholder = { Text(text = stringResource(R.string.trade_field_instrument_hint)) },
+    isError = state.showInstrumentError,
+    supportingText = if (state.showInstrumentError) {
+      { Text(text = stringResource(R.string.trade_instrument_required_error)) }
+    } else {
+      null
+    },
+    singleLine = true,
+    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("trade_instrument_input"),
+  )
+
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(
+      text = stringResource(R.string.trade_field_direction_required),
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SingleChoiceSegmentedButtonRow(
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("trade_direction_selector"),
+    ) {
+      TradeDirection.entries.forEachIndexed { index, direction ->
+        SegmentedButton(
+          selected = state.direction == direction,
+          onClick = { onUpdate { it.copy(direction = direction) } },
+          shape = SegmentedButtonDefaults.itemShape(
+            index = index,
+            count = TradeDirection.entries.size,
+          ),
+          label = { Text(text = stringResource(direction.labelRes)) },
+          modifier = Modifier.testTag("trade_direction_${direction.name.lowercase()}"),
+        )
+      }
+    }
+  }
+
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(
+      text = stringResource(R.string.trade_field_asset_class),
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      AssetClass.entries.forEach { assetClass ->
+        val selected = state.assetClass == assetClass
+        FilterChip(
+          selected = selected,
+          onClick = {
+            onUpdate { it.copy(assetClass = if (selected) null else assetClass) }
+          },
+          label = { Text(text = stringResource(assetClass.labelRes)) },
+          modifier = Modifier.testTag("trade_asset_${assetClass.name.lowercase()}"),
+        )
+      }
+    }
+  }
+
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(
+      text = stringResource(R.string.trade_field_status),
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      TradeStatus.entries.forEach { status ->
+        FilterChip(
+          selected = state.status == status,
+          onClick = { onUpdate { it.copy(status = status) } },
+          label = { Text(text = stringResource(status.labelRes)) },
+          modifier = Modifier.testTag("trade_status_${status.name.lowercase()}"),
+        )
+      }
+    }
+  }
+
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    OutlinedTextField(
+      value = state.broker,
+      onValueChange = { value -> onUpdate { it.copy(broker = value) } },
+      label = { Text(text = stringResource(R.string.trade_field_broker)) },
+      singleLine = true,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_broker_input"),
+    )
+    OutlinedTextField(
+      value = state.account,
+      onValueChange = { value -> onUpdate { it.copy(account = value) } },
+      label = { Text(text = stringResource(R.string.trade_field_account)) },
+      singleLine = true,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_account_input"),
+    )
+  }
+
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    OutlinedTextField(
+      value = state.strategy,
+      onValueChange = { value -> onUpdate { it.copy(strategy = value) } },
+      label = { Text(text = stringResource(R.string.trade_field_strategy)) },
+      singleLine = true,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_strategy_input"),
+    )
+    OutlinedTextField(
+      value = state.setup,
+      onValueChange = { value -> onUpdate { it.copy(setup = value) } },
+      label = { Text(text = stringResource(R.string.trade_field_setup)) },
+      singleLine = true,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_setup_input"),
+    )
+  }
+
+  OutlinedTextField(
+    value = state.tradeCode,
+    onValueChange = { value -> onUpdate { it.copy(tradeCode = value) } },
+    label = { Text(text = stringResource(R.string.trade_field_code)) },
+    singleLine = true,
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("trade_code_input"),
+  )
+
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.trade_field_session),
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          text = stringResource(
+            if (state.isSessionOverridden) {
+              R.string.trade_session_mode_manual
+            } else {
+              R.string.trade_session_mode_auto
+            },
+          ),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      if (state.isSessionOverridden) {
+        TextButton(
+          onClick = onResetSessionToAuto,
+          modifier = Modifier.testTag("trade_session_auto_button"),
+        ) {
+          Text(text = stringResource(R.string.trade_session_reset_auto))
+        }
+      }
+    }
+
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      FilterChip(
+        selected = state.session == null,
+        onClick = { onSelectSessionManual(null) },
+        label = { Text(text = stringResource(R.string.trade_session_off)) },
+        modifier = Modifier.testTag("trade_session_chip_off"),
+      )
+      TradingSession.entries.forEach { session ->
+        FilterChip(
+          selected = state.session == session,
+          onClick = { onSelectSessionManual(session) },
+          label = { Text(text = stringResource(session.labelRes)) },
+          modifier = Modifier.testTag("trade_session_chip_${session.name.lowercase()}"),
+        )
+      }
+    }
+
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .defaultMinSize(minHeight = 48.dp)
+        .toggleable(
+          value = state.inKillZone,
+          role = Role.Switch,
+          onValueChange = onSetInKillZoneManual,
+        ),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(
+        text = stringResource(R.string.trade_field_in_kill_zone),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Switch(
+        checked = state.inKillZone,
+        onCheckedChange = null,
+        modifier = Modifier.testTag("trade_in_kill_zone_switch"),
+      )
+    }
+  }
+}
+
+@Composable
+fun TradeExecutionSectionContent(
+  state: TradeFormState,
+  metrics: TradeComputedMetrics,
+  onUpdate: ((TradeFormState) -> TradeFormState) -> Unit,
+  onPickEntryTime: () -> Unit,
+  onClearEntryTime: () -> Unit,
+  onPickExitTime: () -> Unit,
+  onClearExitTime: () -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    DecimalInputField(
+      value = state.entryPriceText,
+      onValueChange = { v -> onUpdate { it.copy(entryPriceText = v) } },
+      label = stringResource(R.string.trade_field_entry_price),
+      allowNegative = false,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_entry_price_input"),
+    )
+    DecimalInputField(
+      value = state.exitPriceText,
+      onValueChange = { v -> onUpdate { it.copy(exitPriceText = v) } },
+      label = stringResource(R.string.trade_field_exit_price),
+      allowNegative = false,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_exit_price_input"),
+    )
+  }
+
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    DecimalInputField(
+      value = state.stopLossText,
+      onValueChange = { v -> onUpdate { it.copy(stopLossText = v) } },
+      label = stringResource(R.string.trade_field_stop_loss),
+      allowNegative = false,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_stop_loss_input"),
+    )
+    DecimalInputField(
+      value = state.takeProfitText,
+      onValueChange = { v -> onUpdate { it.copy(takeProfitText = v) } },
+      label = stringResource(R.string.trade_field_take_profit),
+      allowNegative = false,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_take_profit_input"),
+    )
+  }
+
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    DecimalInputField(
+      value = state.sizeText,
+      onValueChange = { v -> onUpdate { it.copy(sizeText = v) } },
+      label = stringResource(R.string.trade_field_size),
+      allowNegative = false,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_size_input"),
+    )
+    DecimalInputField(
+      value = state.pointValueText,
+      onValueChange = { v -> onUpdate { it.copy(pointValueText = v) } },
+      label = stringResource(R.string.trade_field_point_value),
+      allowNegative = false,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_point_value_input"),
+    )
+  }
+
+  DateTimePickerRow(
+    label = stringResource(R.string.trade_field_entry_time),
+    valueMillis = state.entryTimeMillis,
+    onPick = onPickEntryTime,
+    onClear = onClearEntryTime,
+    rowTestTag = "trade_entry_time_row",
+    clearCd = stringResource(R.string.trade_clear_entry_time_cd),
+  )
+
+  DateTimePickerRow(
+    label = stringResource(R.string.trade_field_exit_time),
+    valueMillis = state.exitTimeMillis,
+    onPick = onPickExitTime,
+    onClear = onClearExitTime,
+    rowTestTag = "trade_exit_time_row",
+    clearCd = stringResource(R.string.trade_clear_exit_time_cd),
+  )
+
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    DecimalInputField(
+      value = state.feesText,
+      onValueChange = { v -> onUpdate { it.copy(feesText = v) } },
+      label = stringResource(R.string.trade_field_fees),
+      allowNegative = false,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_fees_input"),
+    )
+    DecimalInputField(
+      value = state.slippageText,
+      onValueChange = { v -> onUpdate { it.copy(slippageText = v) } },
+      label = stringResource(R.string.trade_field_slippage),
+      allowNegative = true,
+      modifier = Modifier
+        .weight(1f)
+        .testTag("trade_slippage_input"),
+    )
+  }
+
+  Text(
+    text = stringResource(R.string.trade_slippage_note),
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
+
+  DecimalInputField(
+    value = state.accountSizeText,
+    onValueChange = { v -> onUpdate { it.copy(accountSizeText = v) } },
+    label = stringResource(R.string.trade_field_account_size),
+    allowNegative = false,
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("trade_account_size_input"),
+  )
+
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .defaultMinSize(minHeight = 48.dp)
+      .toggleable(
+        value = state.pnlIsManual,
+        role = Role.Switch,
+        onValueChange = { checked ->
+          onUpdate { current ->
+            val seed = if (checked && current.manualGrossPnlText.isBlank()) {
+              TradeCalculator.normalizeForStorage(metrics.grossPnl).orEmpty()
+            } else {
+              current.manualGrossPnlText
+            }
+            current.copy(pnlIsManual = checked, manualGrossPnlText = seed)
+          }
+        },
+      ),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+  ) {
+    Text(
+      text = stringResource(R.string.trade_field_manual_pnl_switch),
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurface,
+    )
+    Switch(
+      checked = state.pnlIsManual,
+      onCheckedChange = null,
+      modifier = Modifier.testTag("trade_manual_pnl_switch"),
+    )
+  }
+
+  AnimatedVisibility(visible = state.pnlIsManual) {
+    DecimalInputField(
+      value = state.manualGrossPnlText,
+      onValueChange = { v -> onUpdate { it.copy(manualGrossPnlText = v) } },
+      label = stringResource(R.string.trade_field_manual_gross_pnl),
+      allowNegative = true,
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("trade_manual_gross_pnl_input"),
+    )
+  }
+
+  LiveMetricsSummaryPanel(
+    metrics = metrics,
+    pnlIsManual = state.pnlIsManual,
+  )
+}
+
+@Composable
+private fun LiveMetricsSummaryPanel(
+  metrics: TradeComputedMetrics,
+  pnlIsManual: Boolean,
+) {
+  val tradeColors = LocalTradeColors.current
+
+  fun signedColor(value: BigDecimal?): Color = when {
+    value == null -> Color.Unspecified
+    value.compareTo(BigDecimal.ZERO) > 0 -> tradeColors.profit
+    value.compareTo(BigDecimal.ZERO) < 0 -> tradeColors.loss
+    else -> Color.Unspecified
+  }
+
+  val outcomeColor = when (metrics.outcome) {
+    TradeOutcome.WIN -> tradeColors.profit
+    TradeOutcome.LOSS -> tradeColors.loss
+    TradeOutcome.BREAKEVEN, null -> Color.Unspecified
+  }
+
+  Surface(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("trade_live_metrics_panel"),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    shape = MaterialTheme.shapes.small,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Text(
+        text = stringResource(R.string.trade_live_metrics_title),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+      )
+
+      MetricPairRow(
+        leftLabel = stringResource(R.string.trade_metric_duration),
+        leftValue = TradeCalculator.formatDuration(metrics.durationMillis),
+        rightLabel = stringResource(R.string.trade_metric_outcome),
+        rightValue = metrics.outcome?.let { stringResource(it.labelRes) }
+          ?: TradeCalculator.MISSING_DISPLAY,
+        rightColor = outcomeColor,
+      )
+
+      MetricPairRow(
+        leftLabel = stringResource(R.string.trade_metric_initial_risk),
+        leftValue = TradeCalculator.formatAmount(metrics.initialRisk),
+        rightLabel = stringResource(R.string.trade_metric_planned_rr),
+        rightValue = TradeCalculator.formatR(metrics.plannedRr),
+      )
+
+      MetricPairRow(
+        leftLabel = stringResource(
+          if (pnlIsManual) R.string.trade_metric_gross_pnl_manual else R.string.trade_metric_gross_pnl,
+        ),
+        leftValue = TradeCalculator.formatAmount(metrics.grossPnl, signed = true),
+        leftColor = signedColor(metrics.grossPnl),
+        rightLabel = stringResource(R.string.trade_metric_net_pnl),
+        rightValue = TradeCalculator.formatAmount(metrics.netPnl, signed = true),
+        rightColor = signedColor(metrics.netPnl),
+      )
+
+      MetricPairRow(
+        leftLabel = stringResource(R.string.trade_metric_realised_r),
+        leftValue = TradeCalculator.formatR(metrics.realisedR, signed = true),
+        leftColor = signedColor(metrics.realisedR),
+        rightLabel = stringResource(R.string.trade_metric_return_pct),
+        rightValue = TradeCalculator.formatPercent(metrics.returnPct),
+        rightColor = signedColor(metrics.returnPct),
+      )
+    }
+  }
+}
+
+@Composable
+private fun MetricPairRow(
+  leftLabel: String,
+  leftValue: String,
+  rightLabel: String,
+  rightValue: String,
+  leftColor: Color = Color.Unspecified,
+  rightColor: Color = Color.Unspecified,
+) {
+  val defaultColor = MaterialTheme.colorScheme.onSurface
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Column(
+      modifier = Modifier.weight(1f),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Text(
+        text = leftLabel,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text(
+        text = leftValue,
+        style = MaterialTheme.typography.titleSmall.copy(
+          fontWeight = FontWeight.SemiBold,
+          fontFeatureSettings = "tnum",
+        ),
+        color = if (leftColor == Color.Unspecified) defaultColor else leftColor,
+      )
+    }
+    Column(
+      modifier = Modifier.weight(1f),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Text(
+        text = rightLabel,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text(
+        text = rightValue,
+        style = MaterialTheme.typography.titleSmall.copy(
+          fontWeight = FontWeight.SemiBold,
+          fontFeatureSettings = "tnum",
+        ),
+        color = if (rightColor == Color.Unspecified) defaultColor else rightColor,
+      )
+    }
+  }
+}
+
+@Composable
+fun TradePsychologySectionContent(
+  state: TradeFormState,
+  onUpdate: ((TradeFormState) -> TradeFormState) -> Unit,
+) {
+  OutlinedTextField(
+    value = state.preTradeEmotion,
+    onValueChange = { v -> onUpdate { it.copy(preTradeEmotion = v) } },
+    label = { Text(text = stringResource(R.string.trade_field_pre_emotion)) },
+    singleLine = true,
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("trade_pre_emotion_input"),
+  )
+
+  RatingSliderRow(
+    label = stringResource(R.string.trade_field_confidence),
+    value = state.confidence,
+    onValueChange = { score -> onUpdate { it.copy(confidence = score) } },
+    onClear = { onUpdate { it.copy(confidence = null) } },
+    sliderTestTag = "trade_confidence_slider",
+    clearCd = stringResource(R.string.trade_clear_confidence_cd),
+  )
+
+  RatingSliderRow(
+    label = stringResource(R.string.trade_field_patience),
+    value = state.patience,
+    onValueChange = { score -> onUpdate { it.copy(patience = score) } },
+    onClear = { onUpdate { it.copy(patience = null) } },
+    sliderTestTag = "trade_patience_slider",
+    clearCd = stringResource(R.string.trade_clear_patience_cd),
+  )
+
+  Text(
+    text = stringResource(R.string.trade_discipline_group_label),
+    style = MaterialTheme.typography.labelMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
+
+  Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+    TradeCheckboxRow(
+      label = stringResource(R.string.trade_check_plan_confirmed),
+      checked = state.planConfirmed,
+      onCheckedChange = { c -> onUpdate { it.copy(planConfirmed = c) } },
+    )
+    TradeCheckboxRow(
+      label = stringResource(R.string.trade_check_market_prep),
+      checked = state.marketPrepDone,
+      onCheckedChange = { c -> onUpdate { it.copy(marketPrepDone = c) } },
+    )
+    TradeCheckboxRow(
+      label = stringResource(R.string.trade_check_setup_valid),
+      checked = state.setupValid,
+      onCheckedChange = { c -> onUpdate { it.copy(setupValid = c) } },
+    )
+    TradeCheckboxRow(
+      label = stringResource(R.string.trade_check_sizing_discipline),
+      checked = state.sizingDiscipline,
+      onCheckedChange = { c -> onUpdate { it.copy(sizingDiscipline = c) } },
+    )
+    TradeCheckboxRow(
+      label = stringResource(R.string.trade_check_sl_adherence),
+      checked = state.slAdherence,
+      onCheckedChange = { c -> onUpdate { it.copy(slAdherence = c) } },
+    )
+  }
+
+  Text(
+    text = stringResource(R.string.trade_flags_group_label),
+    style = MaterialTheme.typography.labelMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
+
+  Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+    TradeCheckboxRow(
+      label = stringResource(R.string.trade_check_rule_violation),
+      checked = state.ruleViolation,
+      onCheckedChange = { c -> onUpdate { it.copy(ruleViolation = c) } },
+    )
+    TradeCheckboxRow(
+      label = stringResource(R.string.trade_check_fomo),
+      checked = state.fomo,
+      onCheckedChange = { c -> onUpdate { it.copy(fomo = c) } },
+    )
+    TradeCheckboxRow(
+      label = stringResource(R.string.trade_check_revenge),
+      checked = state.revengeTrading,
+      onCheckedChange = { c -> onUpdate { it.copy(revengeTrading = c) } },
+    )
+    TradeCheckboxRow(
+      label = stringResource(R.string.trade_check_overtrading),
+      checked = state.overtrading,
+      onCheckedChange = { c -> onUpdate { it.copy(overtrading = c) } },
+    )
+  }
+
+  OutlinedTextField(
+    value = state.executionNotes,
+    onValueChange = { v -> onUpdate { it.copy(executionNotes = v) } },
+    label = { Text(text = stringResource(R.string.trade_field_execution_notes)) },
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 104.dp)
+      .testTag("trade_execution_notes_input"),
+  )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TradeReviewSectionContent(
+  state: TradeFormState,
+  onToggleMistake: (String) -> Unit,
+  onAddCustomMistake: (String) -> Unit,
+  onUpdate: ((TradeFormState) -> TradeFormState) -> Unit,
+) {
+  var customMistakeInput by rememberSaveable { mutableStateOf("") }
+  val customMistakes = state.mistakes.filter { selected ->
+    STANDARD_TRADE_MISTAKES.none { it.equals(selected, ignoreCase = true) }
+  }
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      text = stringResource(R.string.trade_field_mistakes),
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      STANDARD_TRADE_MISTAKES.forEach { tag ->
+        val selected = state.mistakes.any { it.equals(tag, ignoreCase = true) }
+        FilterChip(
+          selected = selected,
+          onClick = { onToggleMistake(tag) },
+          label = { Text(text = tag) },
+        )
+      }
+      customMistakes.forEach { custom ->
+        FilterChip(
+          selected = true,
+          onClick = { onToggleMistake(custom) },
+          label = { Text(text = custom) },
+          trailingIcon = {
+            Icon(
+              imageVector = Icons.Outlined.Close,
+              contentDescription = stringResource(R.string.trade_remove_mistake_cd, custom),
+              modifier = Modifier.size(16.dp),
+            )
+          },
+        )
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      OutlinedTextField(
+        value = customMistakeInput,
+        onValueChange = { customMistakeInput = it },
+        label = { Text(text = stringResource(R.string.trade_custom_mistake_hint)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(
+          onDone = {
+            if (customMistakeInput.isNotBlank()) {
+              onAddCustomMistake(customMistakeInput)
+              customMistakeInput = ""
+            }
+          },
+        ),
+        modifier = Modifier
+          .weight(1f)
+          .testTag("trade_custom_mistake_input"),
+      )
+      OutlinedButton(
+        onClick = {
+          onAddCustomMistake(customMistakeInput)
+          customMistakeInput = ""
+        },
+        enabled = customMistakeInput.isNotBlank(),
+        modifier = Modifier
+          .defaultMinSize(minHeight = 48.dp)
+          .testTag("trade_add_mistake_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Add,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(text = stringResource(R.string.trade_add_mistake_button))
+      }
+    }
+  }
+
+  DecimalInputField(
+    value = state.mistakeImpactText,
+    onValueChange = { v -> onUpdate { it.copy(mistakeImpactText = v) } },
+    label = stringResource(R.string.trade_field_mistake_impact),
+    allowNegative = true,
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("trade_mistake_impact_input"),
+  )
+
+  OutlinedTextField(
+    value = state.dailyRiskLimitStatus,
+    onValueChange = { v -> onUpdate { it.copy(dailyRiskLimitStatus = v) } },
+    label = { Text(text = stringResource(R.string.trade_field_daily_risk_status)) },
+    placeholder = { Text(text = stringResource(R.string.trade_field_daily_risk_hint)) },
+    singleLine = true,
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("trade_daily_risk_status_input"),
+  )
+
+  OutlinedTextField(
+    value = state.postTradeEmotion,
+    onValueChange = { v -> onUpdate { it.copy(postTradeEmotion = v) } },
+    label = { Text(text = stringResource(R.string.trade_field_post_emotion)) },
+    singleLine = true,
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("trade_post_emotion_input"),
+  )
+
+  OutlinedTextField(
+    value = state.didWell,
+    onValueChange = { v -> onUpdate { it.copy(didWell = v) } },
+    label = { Text(text = stringResource(R.string.trade_field_did_well)) },
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 96.dp)
+      .testTag("trade_did_well_input"),
+  )
+
+  OutlinedTextField(
+    value = state.mistakesRootCause,
+    onValueChange = { v -> onUpdate { it.copy(mistakesRootCause = v) } },
+    label = { Text(text = stringResource(R.string.trade_field_root_cause)) },
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 96.dp)
+      .testTag("trade_root_cause_input"),
+  )
+
+  OutlinedTextField(
+    value = state.lessonsNextAction,
+    onValueChange = { v -> onUpdate { it.copy(lessonsNextAction = v) } },
+    label = { Text(text = stringResource(R.string.trade_field_lessons)) },
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 96.dp)
+      .testTag("trade_lessons_input"),
+  )
+}
+
+@Composable
+private fun DecimalInputField(
+  value: String,
+  onValueChange: (String) -> Unit,
+  label: String,
+  allowNegative: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  OutlinedTextField(
+    value = value,
+    onValueChange = { raw -> onValueChange(sanitizeDecimalInput(raw, allowNegative)) },
+    label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    singleLine = true,
+    keyboardOptions = KeyboardOptions(
+      keyboardType = if (allowNegative) KeyboardType.Text else KeyboardType.Decimal,
+    ),
+    modifier = modifier,
+  )
+}
+
+private fun sanitizeDecimalInput(raw: String, allowNegative: Boolean): String {
+  val trimmed = raw.replace(" ", "")
+  val result = StringBuilder(trimmed.length)
+  var hasDot = false
+  for (ch in trimmed) {
+    when {
+      ch in '0'..'9' -> result.append(ch)
+      ch == '.' && !hasDot -> {
+        hasDot = true
+        result.append(ch)
+      }
+      ch == '-' && allowNegative && result.isEmpty() -> result.append(ch)
+    }
+  }
+  return result.toString()
+}
+
+@Composable
+private fun DateTimePickerRow(
+  label: String,
+  valueMillis: Long?,
+  onPick: () -> Unit,
+  onClear: () -> Unit,
+  rowTestTag: String,
+  clearCd: String,
+) {
+  Surface(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(MaterialTheme.shapes.small)
+      .clickable(onClick = onPick)
+      .testTag(rowTestTag),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    shape = MaterialTheme.shapes.small,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .defaultMinSize(minHeight = 52.dp)
+        .padding(start = 14.dp, end = if (valueMillis != null) 4.dp else 14.dp, top = 8.dp, bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Outlined.Schedule,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(18.dp),
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          text = valueMillis?.let { TradeSessionClassifier.formatKarachiDateTime(it) }
+            ?: stringResource(R.string.trade_time_not_set),
+          style = MaterialTheme.typography.bodyMedium,
+          color = if (valueMillis != null) {
+            MaterialTheme.colorScheme.onSurface
+          } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+          },
+        )
+      }
+      if (valueMillis != null) {
+        IconButton(onClick = onClear) {
+          Icon(
+            imageVector = Icons.Outlined.Close,
+            contentDescription = clearCd,
+          )
+        }
+      } else {
+        Text(
+          text = stringResource(R.string.trade_time_set_button),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun RatingSliderRow(
+  label: String,
+  value: Int?,
+  onValueChange: (Int) -> Unit,
+  onClear: () -> Unit,
+  sliderTestTag: String,
+  clearCd: String,
+) {
+  Column(modifier = Modifier.fillMaxWidth()) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .defaultMinSize(minHeight = 40.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          text = if (value != null) "$value/10" else TradeCalculator.MISSING_DISPLAY,
+          style = MaterialTheme.typography.labelLarge.copy(
+            fontWeight = FontWeight.SemiBold,
+            fontFeatureSettings = "tnum",
+          ),
+          color = if (value != null) {
+            MaterialTheme.colorScheme.primary
+          } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+          },
+        )
+        if (value != null) {
+          IconButton(onClick = onClear) {
+            Icon(
+              imageVector = Icons.Outlined.Close,
+              contentDescription = clearCd,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
+      }
+    }
+    Slider(
+      value = (value ?: 5).toFloat(),
+      onValueChange = { raw -> onValueChange(raw.roundToInt().coerceIn(1, 10)) },
+      valueRange = 1f..10f,
+      steps = 8,
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag(sliderTestTag),
+    )
+  }
+}
+
+@Composable
+private fun TradeCheckboxRow(
+  label: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .defaultMinSize(minHeight = 48.dp)
+      .clip(MaterialTheme.shapes.small)
+      .toggleable(
+        value = checked,
+        role = Role.Checkbox,
+        onValueChange = onCheckedChange,
+      )
+      .padding(horizontal = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Checkbox(
+      checked = checked,
+      onCheckedChange = null,
+    )
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurface,
+    )
+  }
+}

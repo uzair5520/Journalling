@@ -5,11 +5,17 @@ import com.example.data.local.SessionStore
 import com.example.data.local.UserSession
 import com.example.data.remote.RemoteJournalEntryDto
 import com.example.data.remote.RemoteJournalPhotoDto
+import com.example.data.remote.RemoteTradeDto
 import com.example.data.remote.SupabaseEntriesApi
 import com.example.data.remote.SupabasePhotosApi
+import com.example.data.remote.SupabaseTradesApi
+import com.example.data.remote.buildTradesMoshi
+import com.example.data.remote.toDomain
+import com.example.data.remote.toRemoteDto
 import com.example.model.JournalEntry
 import com.example.model.JournalPhoto
 import com.example.model.Mood
+import com.example.model.Trade
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -34,6 +40,7 @@ sealed interface SyncResult {
 
 class JournalSyncRepository(
   private val journalRepository: JournalRepository,
+  private val tradeRepository: TradeRepository,
   private val photoStorage: PhotoStorageManager,
   private val authRepository: SupabaseAuthRepository,
   private val sessionStore: SessionStore,
@@ -59,10 +66,22 @@ class JournalSyncRepository(
     retrofit?.create(SupabasePhotosApi::class.java)
   }
 
+  private val tradesApi: SupabaseTradesApi? by lazy {
+    if (!authRepository.isConfigured) return@lazy null
+    val tradesMoshi = buildTradesMoshi(authRepository.moshi)
+    Retrofit.Builder()
+      .baseUrl("${authRepository.supabaseUrl}/")
+      .client(authRepository.okHttpClient)
+      .addConverterFactory(MoshiConverterFactory.create(tradesMoshi).withNullSerialization())
+      .build()
+      .create(SupabaseTradesApi::class.java)
+  }
+
   suspend fun syncAll(): SyncResult = syncMutex.withLock {
     withContext(Dispatchers.IO) {
       val eApi = entriesApi ?: return@withContext SyncResult.NotConfigured
       val pApi = photosApi ?: return@withContext SyncResult.NotConfigured
+      val tApi = tradesApi ?: return@withContext SyncResult.NotConfigured
       var session = authRepository.getValidSession() ?: return@withContext SyncResult.NotSignedIn
 
       try {
@@ -78,6 +97,14 @@ class JournalSyncRepository(
         val photoSyncOutcome = syncPhotosInternal(pApi, session)
         if (photoSyncOutcome != null) {
           return@withContext photoSyncOutcome
+        }
+
+        // 3. Sync trades after entries and photos.
+        val tradeSyncOutcome = syncTradesInternal(tApi, session) { refreshed ->
+          session = refreshed
+        }
+        if (tradeSyncOutcome != null) {
+          return@withContext tradeSyncOutcome
         }
 
         val syncedAt = System.currentTimeMillis()
@@ -262,6 +289,74 @@ class JournalSyncRepository(
     }
 
     return if (hadPhotoTransferError) SyncResult.Error else null
+  }
+
+  private suspend fun syncTradesInternal(
+    api: SupabaseTradesApi,
+    initialSession: UserSession,
+    onSessionUpdated: (UserSession) -> Unit,
+  ): SyncResult? {
+    var session = initialSession
+    var fetchResponse = api.fetchTrades(
+      apiKey = authRepository.anonKey,
+      authorization = "Bearer ${session.accessToken}",
+    )
+
+    if (fetchResponse.code() == 401) {
+      session = authRepository.getValidSession(forceRefresh = true)
+        ?: return SyncResult.NotSignedIn
+      onSessionUpdated(session)
+      fetchResponse = api.fetchTrades(
+        apiKey = authRepository.anonKey,
+        authorization = "Bearer ${session.accessToken}",
+      )
+    }
+
+    if (!fetchResponse.isSuccessful) {
+      return SyncResult.Error
+    }
+
+    val remoteTrades = fetchResponse.body().orEmpty()
+    val localTrades = tradeRepository.getAllTradesForSync()
+
+    val remoteById = remoteTrades.associateBy { it.id }
+    val localById = localTrades.associateBy { it.id }
+
+    val toSaveLocally = mutableListOf<Trade>()
+    val toPushRemotely = mutableListOf<RemoteTradeDto>()
+
+    for (remote in remoteTrades) {
+      if (!isValidUuid(remote.id)) continue
+      if (remote.instrument.isBlank() && !remote.is_deleted) continue
+      val local = localById[remote.id]
+      if (local == null || remote.updated_at > local.updatedAt) {
+        toSaveLocally += remote.toDomain()
+      }
+    }
+
+    for (local in localTrades) {
+      val remote = remoteById[local.id]
+      if (remote == null || local.updatedAt > remote.updated_at) {
+        toPushRemotely += local.toRemoteDto(userId = session.userId)
+      }
+    }
+
+    if (toSaveLocally.isNotEmpty()) {
+      tradeRepository.upsertSyncedTrades(toSaveLocally)
+    }
+
+    if (toPushRemotely.isNotEmpty()) {
+      val pushResponse = api.upsertTrades(
+        apiKey = authRepository.anonKey,
+        authorization = "Bearer ${session.accessToken}",
+        trades = toPushRemotely,
+      )
+      if (!pushResponse.isSuccessful) {
+        return SyncResult.Error
+      }
+    }
+
+    return null
   }
 
   private suspend fun uploadPhoto(

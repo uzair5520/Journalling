@@ -1,0 +1,330 @@
+package com.example.ui
+
+import com.example.model.KARACHI_ZONE_ID
+import com.example.model.TradeDirection
+import com.example.model.TradeStatus
+import com.squareup.moshi.JsonAdapter
+import com.squareup.moshi.JsonReader
+import com.squareup.moshi.JsonWriter
+
+internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
+  private val options: JsonReader.Options = JsonReader.Options.of(
+    "editingTradeId",
+    "tradeCode",
+    "tradeDateMillis",
+    "timezone",
+    "account",
+    "instrument",
+    "broker",
+    "assetClass",
+    "direction",
+    "session",
+    "inKillZone",
+    "isSessionOverridden",
+    "status",
+    "strategy",
+    "setup",
+    "entryPriceText",
+    "exitPriceText",
+    "stopLossText",
+    "takeProfitText",
+    "sizeText",
+    "pointValueText",
+    "entryTimeMillis",
+    "exitTimeMillis",
+    "feesText",
+    "slippageText",
+    "accountSizeText",
+    "pnlIsManual",
+    "manualGrossPnlText",
+    "preTradeEmotion",
+    "confidence",
+    "patience",
+    "planConfirmed",
+    "marketPrepDone",
+    "setupValid",
+    "sizingDiscipline",
+    "slAdherence",
+    "ruleViolation",
+    "fomo",
+    "revengeTrading",
+    "overtrading",
+    "executionNotes",
+    "mistakes",
+    "mistakeImpactText",
+    "dailyRiskLimitStatus",
+    "postTradeEmotion",
+    "didWell",
+    "mistakesRootCause",
+    "lessonsNextAction",
+  )
+
+  override fun fromJson(reader: JsonReader): TradeDraftDto {
+    var editingTradeId: String? = null
+    var tradeCode = ""
+    var tradeDateMillis = System.currentTimeMillis()
+    var timezone = KARACHI_ZONE_ID
+    var account = ""
+    var instrument = ""
+    var broker = ""
+    var assetClass: String? = null
+    var direction = TradeDirection.LONG.name
+    var session: String? = null
+    var inKillZone = false
+    var isSessionOverridden = false
+    var status = TradeStatus.PLANNED.name
+    var strategy = ""
+    var setup = ""
+    var entryPriceText = ""
+    var exitPriceText = ""
+    var stopLossText = ""
+    var takeProfitText = ""
+    var sizeText = ""
+    var pointValueText = "1"
+    var entryTimeMillis: Long? = null
+    var exitTimeMillis: Long? = null
+    var feesText = "0"
+    var slippageText = ""
+    var accountSizeText = ""
+    var pnlIsManual = false
+    var manualGrossPnlText = ""
+    var preTradeEmotion = ""
+    var confidence: Int? = null
+    var patience: Int? = null
+    var planConfirmed = false
+    var marketPrepDone = false
+    var setupValid = false
+    var sizingDiscipline = false
+    var slAdherence = false
+    var ruleViolation = false
+    var fomo = false
+    var revengeTrading = false
+    var overtrading = false
+    var executionNotes = ""
+    var mistakes: List<String> = emptyList()
+    var mistakeImpactText = ""
+    var dailyRiskLimitStatus = ""
+    var postTradeEmotion = ""
+    var didWell = ""
+    var mistakesRootCause = ""
+    var lessonsNextAction = ""
+
+    reader.beginObject()
+    while (reader.hasNext()) {
+      when (reader.selectName(options)) {
+        0 -> editingTradeId = readNullableString(reader)
+        1 -> tradeCode = readNullableString(reader).orEmpty()
+        2 -> tradeDateMillis = readNullableLong(reader) ?: tradeDateMillis
+        3 -> timezone = readNullableString(reader)?.ifBlank { KARACHI_ZONE_ID } ?: KARACHI_ZONE_ID
+        4 -> account = readNullableString(reader).orEmpty()
+        5 -> instrument = readNullableString(reader).orEmpty()
+        6 -> broker = readNullableString(reader).orEmpty()
+        7 -> assetClass = readNullableString(reader)
+        8 -> direction = readNullableString(reader) ?: direction
+        9 -> session = readNullableString(reader)
+        10 -> inKillZone = readNullableBoolean(reader) ?: false
+        11 -> isSessionOverridden = readNullableBoolean(reader) ?: false
+        12 -> status = readNullableString(reader) ?: status
+        13 -> strategy = readNullableString(reader).orEmpty()
+        14 -> setup = readNullableString(reader).orEmpty()
+        15 -> entryPriceText = readNullableString(reader).orEmpty()
+        16 -> exitPriceText = readNullableString(reader).orEmpty()
+        17 -> stopLossText = readNullableString(reader).orEmpty()
+        18 -> takeProfitText = readNullableString(reader).orEmpty()
+        19 -> sizeText = readNullableString(reader).orEmpty()
+        20 -> pointValueText = readNullableString(reader) ?: "1"
+        21 -> entryTimeMillis = readNullableLong(reader)
+        22 -> exitTimeMillis = readNullableLong(reader)
+        23 -> feesText = readNullableString(reader) ?: "0"
+        24 -> slippageText = readNullableString(reader).orEmpty()
+        25 -> accountSizeText = readNullableString(reader).orEmpty()
+        26 -> pnlIsManual = readNullableBoolean(reader) ?: false
+        27 -> manualGrossPnlText = readNullableString(reader).orEmpty()
+        28 -> preTradeEmotion = readNullableString(reader).orEmpty()
+        29 -> confidence = readNullableInt(reader)
+        30 -> patience = readNullableInt(reader)
+        31 -> planConfirmed = readNullableBoolean(reader) ?: false
+        32 -> marketPrepDone = readNullableBoolean(reader) ?: false
+        33 -> setupValid = readNullableBoolean(reader) ?: false
+        34 -> sizingDiscipline = readNullableBoolean(reader) ?: false
+        35 -> slAdherence = readNullableBoolean(reader) ?: false
+        36 -> ruleViolation = readNullableBoolean(reader) ?: false
+        37 -> fomo = readNullableBoolean(reader) ?: false
+        38 -> revengeTrading = readNullableBoolean(reader) ?: false
+        39 -> overtrading = readNullableBoolean(reader) ?: false
+        40 -> executionNotes = readNullableString(reader).orEmpty()
+        41 -> {
+          if (reader.peek() == JsonReader.Token.BEGIN_ARRAY) {
+            val items = mutableListOf<String>()
+            reader.beginArray()
+            while (reader.hasNext()) {
+              readNullableString(reader)?.takeIf { it.isNotBlank() }?.let(items::add)
+            }
+            reader.endArray()
+            mistakes = items
+          } else {
+            reader.skipValue()
+          }
+        }
+        42 -> mistakeImpactText = readNullableString(reader).orEmpty()
+        43 -> dailyRiskLimitStatus = readNullableString(reader).orEmpty()
+        44 -> postTradeEmotion = readNullableString(reader).orEmpty()
+        45 -> didWell = readNullableString(reader).orEmpty()
+        46 -> mistakesRootCause = readNullableString(reader).orEmpty()
+        47 -> lessonsNextAction = readNullableString(reader).orEmpty()
+        else -> {
+          reader.skipName()
+          reader.skipValue()
+        }
+      }
+    }
+    reader.endObject()
+
+    return TradeDraftDto(
+      editingTradeId = editingTradeId,
+      tradeCode = tradeCode,
+      tradeDateMillis = tradeDateMillis,
+      timezone = timezone,
+      account = account,
+      instrument = instrument,
+      broker = broker,
+      assetClass = assetClass,
+      direction = direction,
+      session = session,
+      inKillZone = inKillZone,
+      isSessionOverridden = isSessionOverridden,
+      status = status,
+      strategy = strategy,
+      setup = setup,
+      entryPriceText = entryPriceText,
+      exitPriceText = exitPriceText,
+      stopLossText = stopLossText,
+      takeProfitText = takeProfitText,
+      sizeText = sizeText,
+      pointValueText = pointValueText,
+      entryTimeMillis = entryTimeMillis,
+      exitTimeMillis = exitTimeMillis,
+      feesText = feesText,
+      slippageText = slippageText,
+      accountSizeText = accountSizeText,
+      pnlIsManual = pnlIsManual,
+      manualGrossPnlText = manualGrossPnlText,
+      preTradeEmotion = preTradeEmotion,
+      confidence = confidence,
+      patience = patience,
+      planConfirmed = planConfirmed,
+      marketPrepDone = marketPrepDone,
+      setupValid = setupValid,
+      sizingDiscipline = sizingDiscipline,
+      slAdherence = slAdherence,
+      ruleViolation = ruleViolation,
+      fomo = fomo,
+      revengeTrading = revengeTrading,
+      overtrading = overtrading,
+      executionNotes = executionNotes,
+      mistakes = mistakes,
+      mistakeImpactText = mistakeImpactText,
+      dailyRiskLimitStatus = dailyRiskLimitStatus,
+      postTradeEmotion = postTradeEmotion,
+      didWell = didWell,
+      mistakesRootCause = mistakesRootCause,
+      lessonsNextAction = lessonsNextAction,
+    )
+  }
+
+  override fun toJson(writer: JsonWriter, value: TradeDraftDto?) {
+    if (value == null) {
+      writer.nullValue()
+      return
+    }
+    writer.beginObject()
+    writer.name("editingTradeId").value(value.editingTradeId)
+    writer.name("tradeCode").value(value.tradeCode)
+    writer.name("tradeDateMillis").value(value.tradeDateMillis)
+    writer.name("timezone").value(value.timezone)
+    writer.name("account").value(value.account)
+    writer.name("instrument").value(value.instrument)
+    writer.name("broker").value(value.broker)
+    writer.name("assetClass").value(value.assetClass)
+    writer.name("direction").value(value.direction)
+    writer.name("session").value(value.session)
+    writer.name("inKillZone").value(value.inKillZone)
+    writer.name("isSessionOverridden").value(value.isSessionOverridden)
+    writer.name("status").value(value.status)
+    writer.name("strategy").value(value.strategy)
+    writer.name("setup").value(value.setup)
+    writer.name("entryPriceText").value(value.entryPriceText)
+    writer.name("exitPriceText").value(value.exitPriceText)
+    writer.name("stopLossText").value(value.stopLossText)
+    writer.name("takeProfitText").value(value.takeProfitText)
+    writer.name("sizeText").value(value.sizeText)
+    writer.name("pointValueText").value(value.pointValueText)
+    writer.name("entryTimeMillis").value(value.entryTimeMillis)
+    writer.name("exitTimeMillis").value(value.exitTimeMillis)
+    writer.name("feesText").value(value.feesText)
+    writer.name("slippageText").value(value.slippageText)
+    writer.name("accountSizeText").value(value.accountSizeText)
+    writer.name("pnlIsManual").value(value.pnlIsManual)
+    writer.name("manualGrossPnlText").value(value.manualGrossPnlText)
+    writer.name("preTradeEmotion").value(value.preTradeEmotion)
+    writer.name("confidence").value(value.confidence)
+    writer.name("patience").value(value.patience)
+    writer.name("planConfirmed").value(value.planConfirmed)
+    writer.name("marketPrepDone").value(value.marketPrepDone)
+    writer.name("setupValid").value(value.setupValid)
+    writer.name("sizingDiscipline").value(value.sizingDiscipline)
+    writer.name("slAdherence").value(value.slAdherence)
+    writer.name("ruleViolation").value(value.ruleViolation)
+    writer.name("fomo").value(value.fomo)
+    writer.name("revengeTrading").value(value.revengeTrading)
+    writer.name("overtrading").value(value.overtrading)
+    writer.name("executionNotes").value(value.executionNotes)
+    writer.name("mistakes")
+    writer.beginArray()
+    value.mistakes.forEach { writer.value(it) }
+    writer.endArray()
+    writer.name("mistakeImpactText").value(value.mistakeImpactText)
+    writer.name("dailyRiskLimitStatus").value(value.dailyRiskLimitStatus)
+    writer.name("postTradeEmotion").value(value.postTradeEmotion)
+    writer.name("didWell").value(value.didWell)
+    writer.name("mistakesRootCause").value(value.mistakesRootCause)
+    writer.name("lessonsNextAction").value(value.lessonsNextAction)
+    writer.endObject()
+  }
+
+  private fun readNullableString(reader: JsonReader): String? = when (reader.peek()) {
+    JsonReader.Token.NULL -> reader.nextNull()
+    JsonReader.Token.STRING -> reader.nextString()
+    else -> {
+      reader.skipValue()
+      null
+    }
+  }
+
+  private fun readNullableLong(reader: JsonReader): Long? = when (reader.peek()) {
+    JsonReader.Token.NULL -> reader.nextNull()
+    JsonReader.Token.NUMBER -> reader.nextLong()
+    else -> {
+      reader.skipValue()
+      null
+    }
+  }
+
+  private fun readNullableInt(reader: JsonReader): Int? = when (reader.peek()) {
+    JsonReader.Token.NULL -> reader.nextNull()
+    JsonReader.Token.NUMBER -> reader.nextInt()
+    else -> {
+      reader.skipValue()
+      null
+    }
+  }
+
+  private fun readNullableBoolean(reader: JsonReader): Boolean? = when (reader.peek()) {
+    JsonReader.Token.NULL -> reader.nextNull()
+    JsonReader.Token.BOOLEAN -> reader.nextBoolean()
+    else -> {
+      reader.skipValue()
+      null
+    }
+  }
+}

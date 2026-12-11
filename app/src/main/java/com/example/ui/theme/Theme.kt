@@ -10,11 +10,38 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+
+@Immutable
+data class TradeSemanticColors(
+  val profit: Color,
+  val profitContainer: Color,
+  val loss: Color,
+  val lossContainer: Color,
+)
+
+private val LightTradeColors = TradeSemanticColors(
+  profit = TradeProfitLight,
+  profitContainer = TradeProfitContainerLight,
+  loss = TradeLossLight,
+  lossContainer = TradeLossContainerLight,
+)
+
+private val DarkTradeColors = TradeSemanticColors(
+  profit = TradeProfitDark,
+  profitContainer = TradeProfitContainerDark,
+  loss = TradeLossDark,
+  lossContainer = TradeLossContainerDark,
+)
+
+val LocalTradeColors = staticCompositionLocalOf { LightTradeColors }
 
 enum class ThemeMode {
   SYSTEM,
@@ -97,12 +124,15 @@ fun JournalTheme(
     }
   }
 
-  MaterialTheme(
-    colorScheme = if (isDark) JournalDarkColorScheme else JournalLightColorScheme,
-    typography = JournalTypography,
-    shapes = JournalShapes,
-    content = content,
-  )
+  val tradeColors = if (isDark) DarkTradeColors else LightTradeColors
+  CompositionLocalProvider(LocalTradeColors provides tradeColors) {
+    MaterialTheme(
+      colorScheme = if (isDark) JournalDarkColorScheme else JournalLightColorScheme,
+      typography = JournalTypography,
+      shapes = JournalShapes,
+      content = content,
+    )
+  }
 }
 
 private tailrec fun Context.findActivity(): Activity? {

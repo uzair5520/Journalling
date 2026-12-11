@@ -96,6 +96,8 @@ import com.example.model.DailyReminderConfig
 import com.example.model.ExportFormat
 import com.example.model.ExportRangeOption
 import com.example.model.LockDelayOption
+import com.example.model.SessionRule
+import com.example.model.TradingSessionsConfig
 import com.example.ui.AppUpdateUiState
 import com.example.ui.AuthUiState
 import com.example.ui.ExportDocumentLaunchRequest
@@ -103,6 +105,7 @@ import com.example.ui.ExportUiState
 import com.example.ui.VerifyPinDialogUiState
 import com.example.ui.components.CreatePinDialog
 import com.example.ui.components.ExportCustomDateRangeDialog
+import com.example.ui.components.TradingSessionsSettingsCard
 import com.example.ui.components.VerifyPinDialog
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -167,6 +170,9 @@ fun SettingsScreen(
   onSignUpClick: () -> Unit,
   onLogOutClick: () -> Unit,
   onSyncNowClick: () -> Unit,
+  tradingSessionsConfig: TradingSessionsConfig,
+  onUpdateTradingSessionRule: (SessionRule) -> Unit,
+  onResetTradingSessions: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -1466,6 +1472,12 @@ fun SettingsScreen(
           }
         }
       }
+
+      TradingSessionsSettingsCard(
+        config = tradingSessionsConfig,
+        onUpdateRule = onUpdateTradingSessionRule,
+        onResetDefaults = onResetTradingSessions,
+      )
 
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(

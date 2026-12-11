@@ -1768,7 +1768,7 @@ class JournalViewModel(
     }
   }
 
-  private fun triggerSilentSyncIfSignedIn() {
+  fun triggerSilentSyncIfSignedIn() {
     if (authUiState.value.session != null) {
       syncNow(showFeedback = false)
     }
