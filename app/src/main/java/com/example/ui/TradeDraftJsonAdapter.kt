@@ -3,6 +3,7 @@ package com.example.ui
 import com.example.model.KARACHI_ZONE_ID
 import com.example.model.ObservationSource
 import com.example.model.TradeDirection
+import com.example.model.TradeFlowSource
 import com.example.model.TradeStatus
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.JsonReader
@@ -60,6 +61,10 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "lessonsNextAction",
     "orderFlowValues",
     "photos",
+    "flowItems",
+    "isCvdEntryOverridden",
+    "isCvdExitOverridden",
+    "isCvdDirectionOverridden",
   )
 
   private val draftValueOptions: JsonReader.Options = JsonReader.Options.of(
@@ -76,6 +81,16 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "description",
     "takenTimeMillis",
     "filePath",
+    "updatedAt",
+  )
+
+  private val flowItemDraftOptions: JsonReader.Options = JsonReader.Options.of(
+    "id",
+    "tradeId",
+    "itemType",
+    "sortOrder",
+    "dataJson",
+    "source",
     "updatedAt",
   )
 
@@ -130,6 +145,10 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     var lessonsNextAction = ""
     var orderFlowValues: Map<String, OrderFlowDraftValue> = emptyMap()
     var photos: List<TradePhotoDraftDto> = emptyList()
+    var flowItems: List<TradeFlowItemDraftDto> = emptyList()
+    var isCvdEntryOverridden = false
+    var isCvdExitOverridden = false
+    var isCvdDirectionOverridden = false
 
     reader.beginObject()
     while (reader.hasNext()) {
@@ -229,6 +248,26 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
             reader.skipValue()
           }
         }
+        50 -> {
+          if (reader.peek() == JsonReader.Token.BEGIN_ARRAY) {
+            val list = mutableListOf<TradeFlowItemDraftDto>()
+            reader.beginArray()
+            while (reader.hasNext()) {
+              if (reader.peek() == JsonReader.Token.BEGIN_OBJECT) {
+                readFlowItemDraft(reader)?.let(list::add)
+              } else {
+                reader.skipValue()
+              }
+            }
+            reader.endArray()
+            flowItems = list
+          } else {
+            reader.skipValue()
+          }
+        }
+        51 -> isCvdEntryOverridden = readNullableBoolean(reader) ?: false
+        52 -> isCvdExitOverridden = readNullableBoolean(reader) ?: false
+        53 -> isCvdDirectionOverridden = readNullableBoolean(reader) ?: false
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -288,6 +327,10 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       lessonsNextAction = lessonsNextAction,
       orderFlowValues = orderFlowValues,
       photos = photos,
+      flowItems = flowItems,
+      isCvdEntryOverridden = isCvdEntryOverridden,
+      isCvdExitOverridden = isCvdExitOverridden,
+      isCvdDirectionOverridden = isCvdDirectionOverridden,
     )
   }
 
@@ -374,6 +417,23 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       writer.endObject()
     }
     writer.endArray()
+    writer.name("flowItems")
+    writer.beginArray()
+    value.flowItems.forEach { item ->
+      writer.beginObject()
+      writer.name("id").value(item.id)
+      writer.name("tradeId").value(item.tradeId)
+      writer.name("itemType").value(item.itemType)
+      writer.name("sortOrder").value(item.sortOrder)
+      writer.name("dataJson").value(item.dataJson)
+      writer.name("source").value(item.source)
+      writer.name("updatedAt").value(item.updatedAt)
+      writer.endObject()
+    }
+    writer.endArray()
+    writer.name("isCvdEntryOverridden").value(value.isCvdEntryOverridden)
+    writer.name("isCvdExitOverridden").value(value.isCvdExitOverridden)
+    writer.name("isCvdDirectionOverridden").value(value.isCvdDirectionOverridden)
     writer.endObject()
   }
 
@@ -443,6 +503,47 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       description = description,
       takenTimeMillis = validTime,
       filePath = validPath,
+      updatedAt = validUpdatedAt,
+    )
+  }
+
+  private fun readFlowItemDraft(reader: JsonReader): TradeFlowItemDraftDto? {
+    var id: String? = null
+    var tradeId = ""
+    var itemType: String? = null
+    var sortOrder = 0
+    var dataJson = "{}"
+    var source = TradeFlowSource.USER.name
+    var updatedAt: Long? = null
+
+    reader.beginObject()
+    while (reader.hasNext()) {
+      when (reader.selectName(flowItemDraftOptions)) {
+        0 -> id = readNullableString(reader)
+        1 -> tradeId = readNullableString(reader).orEmpty()
+        2 -> itemType = readNullableString(reader)
+        3 -> sortOrder = readNullableInt(reader) ?: 0
+        4 -> dataJson = readNullableString(reader).orEmpty().ifBlank { "{}" }
+        5 -> source = readNullableString(reader) ?: source
+        6 -> updatedAt = readNullableLong(reader)
+        else -> {
+          reader.skipName()
+          reader.skipValue()
+        }
+      }
+    }
+    reader.endObject()
+
+    val validId = id ?: return null
+    val validType = itemType ?: return null
+    val validUpdatedAt = updatedAt ?: System.currentTimeMillis()
+    return TradeFlowItemDraftDto(
+      id = validId,
+      tradeId = tradeId,
+      itemType = validType,
+      sortOrder = sortOrder,
+      dataJson = dataJson,
+      source = source,
       updatedAt = validUpdatedAt,
     )
   }

@@ -168,7 +168,6 @@ fun JournalApp(
   val hiddenFieldDefs by tradeViewModel.hiddenFieldDefs.collectAsStateWithLifecycle()
   val addedStarterPacks by tradeViewModel.addedStarterPacks.collectAsStateWithLifecycle()
   val hasNewTradeDraft by tradeViewModel.hasNewTradeDraft.collectAsStateWithLifecycle()
-  val tradeFormState by tradeViewModel.formState.collectAsStateWithLifecycle()
 
   LaunchedEffect(isTradeFormOpen, editingTradeId) {
     if (isTradeFormOpen) {
@@ -252,6 +251,10 @@ fun JournalApp(
           snackbarHostState.showSnackbar(context.getString(R.string.trade_photos_limit_total))
         TradeFeedback.TradePhotoSaveError ->
           snackbarHostState.showSnackbar(context.getString(R.string.trade_photos_save_error))
+        TradeFeedback.FootprintCandleLimitReached ->
+          snackbarHostState.showSnackbar(context.getString(R.string.of_fp_candle_limit_reached))
+        TradeFeedback.LiquidityLevelLimitReached ->
+          snackbarHostState.showSnackbar(context.getString(R.string.of_liq_limit_reached))
         is TradeFeedback.Deleted -> {
           val result = snackbarHostState.showSnackbar(
             message = context.getString(R.string.trade_deleted_message),
@@ -339,7 +342,6 @@ fun JournalApp(
             hiddenFieldDefs = hiddenFieldDefs,
             addedStarterPacks = addedStarterPacks,
             hasNewTradeDraft = hasNewTradeDraft,
-            tradeFormState = tradeFormState,
             tradeViewModel = tradeViewModel,
             onNewTradeClick = openNewTradeForm,
             onTradeClick = openEditTradeForm,
@@ -476,7 +478,6 @@ fun JournalApp(
           hiddenFieldDefs = hiddenFieldDefs,
           addedStarterPacks = addedStarterPacks,
           hasNewTradeDraft = hasNewTradeDraft,
-          tradeFormState = tradeFormState,
           tradeViewModel = tradeViewModel,
           onNewTradeClick = openNewTradeForm,
           onTradeClick = openEditTradeForm,
@@ -598,7 +599,6 @@ private fun JournalScreenContent(
   hiddenFieldDefs: List<com.example.model.ObservationFieldDef>,
   addedStarterPacks: Set<com.example.model.StarterPack>,
   hasNewTradeDraft: Boolean,
-  tradeFormState: TradeFormState,
   tradeViewModel: TradeViewModel,
   onNewTradeClick: () -> Unit,
   onTradeClick: (String) -> Unit,
@@ -718,37 +718,14 @@ private fun JournalScreenContent(
       )
     } else if (isTradeFormOpen) {
       TradeFormScreen(
-        state = tradeFormState,
+        tradeViewModel = tradeViewModel,
         customFieldDefs = customFieldDefs,
         hiddenFieldDefs = hiddenFieldDefs,
         addedStarterPacks = addedStarterPacks,
-        onUpdate = tradeViewModel::updateForm,
-        onUpdateEntryTime = tradeViewModel::updateEntryTime,
-        onSelectSessionManual = tradeViewModel::selectSessionManual,
-        onSetInKillZoneManual = tradeViewModel::setInKillZoneManual,
-        onResetSessionToAuto = tradeViewModel::resetSessionToAuto,
-        onToggleMistake = tradeViewModel::toggleMistake,
-        onAddCustomMistake = tradeViewModel::addCustomMistake,
-        onUpdateOrderFlowText = tradeViewModel::updateOrderFlowText,
-        onUpdateOrderFlowBool = tradeViewModel::updateOrderFlowBool,
-        onAddCustomField = tradeViewModel::addCustomField,
-        onAddStarterPack = tradeViewModel::addStarterPack,
-        onMoveCustomField = tradeViewModel::moveCustomField,
-        onRenameCustomField = tradeViewModel::renameCustomField,
-        onHideCustomField = tradeViewModel::hideCustomField,
-        onRestoreHiddenField = tradeViewModel::restoreHiddenField,
-        onAddTradePhotos = tradeViewModel::addTradePhotos,
-        onReplaceTradePhoto = tradeViewModel::replaceTradePhoto,
-        onDeleteTradePhoto = tradeViewModel::deleteTradePhoto,
-        onUpdateTradePhotoDescription = tradeViewModel::updateTradePhotoDescription,
-        onUpdateTradePhotoTakenTime = tradeViewModel::updateTradePhotoTakenTime,
         onShowMessage = onShowMessage,
         onExternalAppFlowStarting = onExternalAppFlowStarting,
         onCancelExternalAppFlow = onCancelExternalAppFlow,
-        onPersistDraftImmediately = tradeViewModel::persistDraftImmediately,
-        onDiscardDraft = tradeViewModel::discardActiveDraft,
         onBackClick = onCloseTradeForm,
-        onSaveClick = { tradeViewModel.saveTrade(onSaved = onCloseTradeForm) },
       )
     } else {
       when (currentTab) {

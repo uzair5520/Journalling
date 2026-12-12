@@ -1,6 +1,7 @@
 package com.example.model
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.example.R
 import java.util.Calendar
 import java.util.TimeZone
@@ -13,15 +14,19 @@ enum class DateFilterOption(
   THIS_YEAR(R.string.entries_filter_this_year),
 }
 
+@Immutable
 sealed interface EntriesDateFilter {
   data object All : EntriesDateFilter
+  @Immutable
   data class Quick(val option: DateFilterOption) : EntriesDateFilter
+  @Immutable
   data class Custom(
     val fromMillis: Long? = null,
     val toMillis: Long? = null,
   ) : EntriesDateFilter
 }
 
+@Immutable
 data class EntriesFilterState(
   val searchQuery: String = "",
   val selectedMoods: Set<Mood> = emptySet(),

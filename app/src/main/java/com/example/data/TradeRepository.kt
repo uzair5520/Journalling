@@ -5,6 +5,8 @@ import com.example.data.local.JournalDatabase
 import com.example.data.local.ObservationFieldDefDao
 import com.example.data.local.SessionStore
 import com.example.data.local.TradeDao
+import com.example.data.local.TradeFlowItemDao
+import com.example.data.local.TradeFlowItemEntity
 import com.example.data.local.TradeObservationDao
 import com.example.data.local.TradeObservationEntity
 import com.example.data.local.TradePhotoDao
@@ -18,9 +20,12 @@ import com.example.model.ObservationSource
 import com.example.model.ObservationValueType
 import com.example.model.OrderFlowFieldCatalog
 import com.example.model.OrderFlowInputValue
+import com.example.model.OrderFlowNumberParser
 import com.example.model.StarterPack
 import com.example.model.Trade
 import com.example.model.TradeCalculator
+import com.example.model.TradeFlowItem
+import com.example.model.TradeFlowItemType
 import com.example.model.TradeObservation
 import com.example.model.TradePhoto
 import com.example.model.TradingSessionsConfig
@@ -35,6 +40,7 @@ class TradeRepository(
   private val tradeObservationDao: TradeObservationDao,
   private val observationFieldDefDao: ObservationFieldDefDao,
   private val tradePhotoDao: TradePhotoDao,
+  private val tradeFlowItemDao: TradeFlowItemDao,
   private val sessionStore: SessionStore,
 ) {
   val activeTrades: Flow<List<Trade>> =
@@ -77,10 +83,14 @@ class TradeRepository(
   suspend fun getActivePhotosForTrade(tradeId: String): List<TradePhoto> =
     tradePhotoDao.getActivePhotosForTrade(tradeId).map { it.toDomain() }
 
+  suspend fun getActiveFlowItemsForTrade(tradeId: String): List<TradeFlowItem> =
+    tradeFlowItemDao.getActiveItemsForTrade(tradeId).map { it.toDomain() }
+
   suspend fun saveTradeWithDetails(
     trade: Trade,
     inputsByFieldKey: Map<String, OrderFlowInputValue>,
     activePhotos: List<TradePhoto>,
+    activeFlowItems: List<TradeFlowItem> = emptyList(),
     nowMillis: Long = System.currentTimeMillis(),
   ) {
     database.withTransaction {
@@ -135,7 +145,7 @@ class TradeRepository(
         }
 
         val nextNum = if (valueType == ObservationValueType.NUMBER) {
-          TradeCalculator.parseDecimal(input.textValue)
+          OrderFlowNumberParser.parseDecimal(input.textValue)
         } else {
           null
         }
@@ -221,6 +231,61 @@ class TradeRepository(
 
       if (photosToUpsert.isNotEmpty()) {
         tradePhotoDao.upsertPhotos(photosToUpsert)
+      }
+
+      val managedFlowTypes = setOf(
+        TradeFlowItemType.FOOTPRINT_CANDLE.name,
+        TradeFlowItemType.CVD_POINT.name,
+        TradeFlowItemType.LIQUIDITY_LEVEL.name,
+      )
+      val existingFlowEntities = tradeFlowItemDao.getAllItemsForTrade(trade.id)
+      val existingFlowById = existingFlowEntities.associateBy { it.id }
+      val activeFlowManaged = activeFlowItems.filter {
+        !it.isDeleted && (
+          it.itemType == TradeFlowItemType.FOOTPRINT_CANDLE ||
+            it.itemType == TradeFlowItemType.CVD_POINT ||
+            it.itemType == TradeFlowItemType.LIQUIDITY_LEVEL
+          )
+      }
+      val activeFlowById = activeFlowManaged.associateBy { it.id }
+      val flowToUpsert = mutableListOf<TradeFlowItemEntity>()
+
+      for (existingEntity in existingFlowEntities) {
+        if (existingEntity.itemType in managedFlowTypes &&
+          !existingEntity.isDeleted &&
+          existingEntity.id !in activeFlowById
+        ) {
+          flowToUpsert += existingEntity.copy(
+            isDeleted = true,
+            updatedAt = nowMillis,
+          )
+        }
+      }
+
+      for (active in activeFlowManaged) {
+        val cleanData = active.dataJson.ifBlank { "{}" }
+        val existingEntity = existingFlowById[active.id]
+        val unchanged = existingEntity != null &&
+          !existingEntity.isDeleted &&
+          existingEntity.tradeId == trade.id &&
+          existingEntity.itemType == active.itemType.name &&
+          existingEntity.sortOrder == active.sortOrder &&
+          existingEntity.data == cleanData &&
+          existingEntity.source == active.source.name &&
+          active.updatedAt <= existingEntity.updatedAt
+
+        if (!unchanged) {
+          flowToUpsert += active.copy(
+            tradeId = trade.id,
+            dataJson = cleanData,
+            updatedAt = maxOf(active.updatedAt, nowMillis),
+            isDeleted = false,
+          ).toEntity()
+        }
+      }
+
+      if (flowToUpsert.isNotEmpty()) {
+        tradeFlowItemDao.upsertItems(flowToUpsert)
       }
     }
   }
@@ -407,6 +472,15 @@ class TradeRepository(
   suspend fun upsertSyncedTradePhotos(photos: List<TradePhoto>) {
     if (photos.isNotEmpty()) {
       tradePhotoDao.upsertPhotos(photos.map { it.toEntity() })
+    }
+  }
+
+  suspend fun getAllTradeFlowItemsForSync(): List<TradeFlowItem> =
+    tradeFlowItemDao.getAllItemsIncludingDeleted().map { it.toDomain() }
+
+  suspend fun upsertSyncedTradeFlowItems(items: List<TradeFlowItem>) {
+    if (items.isNotEmpty()) {
+      tradeFlowItemDao.upsertItems(items.map { it.toEntity() })
     }
   }
 

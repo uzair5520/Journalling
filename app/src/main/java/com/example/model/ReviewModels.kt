@@ -1,6 +1,7 @@
 package com.example.model
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.example.R
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -15,6 +16,7 @@ enum class ReviewPeriod(
   YEAR("year", R.string.review_period_year),
 }
 
+@Immutable
 data class ReviewPeriodWindow(
   val period: ReviewPeriod,
   val offset: Int,
@@ -24,6 +26,7 @@ data class ReviewPeriodWindow(
   val endMillis: Long,
 )
 
+@Immutable
 data class ReviewPeriodStats(
   val entryCount: Int,
   val activeDays: Int,
@@ -31,6 +34,7 @@ data class ReviewPeriodStats(
   val moodCounts: Map<Mood, Int>,
 )
 
+@Immutable
 data class PeriodReviewContent(
   val periodKey: String,
   val summary: String,

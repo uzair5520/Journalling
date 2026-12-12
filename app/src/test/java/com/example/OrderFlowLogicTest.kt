@@ -11,20 +11,19 @@ import com.example.model.StarterPack
 import com.example.ui.OrderFlowDraftValue
 import com.example.ui.TradeDraftDto
 import com.example.ui.TradeDraftJsonAdapter
+import com.example.ui.TradeFlowItemDraftDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.math.BigDecimal
 
 class OrderFlowLogicTest {
 
   @Test
   fun builtInFields_haveUniqueKeysAndProperObservationKinds() {
     val fields = OrderFlowFieldCatalog.builtInFields
-    assertEquals(44, fields.size)
+    assertEquals(46, fields.size)
 
     val uniqueKeys = fields.map { it.key }.toSet()
     assertEquals(fields.size, uniqueKeys.size)
@@ -73,29 +72,16 @@ class OrderFlowLogicTest {
   }
 
   @Test
-  fun suggestedFootprintDelta_computesAskMinusBidAndHandlesMissing() {
-    val positive = OrderFlowFieldCatalog.suggestedFootprintDelta(bidRaw = "120.5", askRaw = "155.75")
-    assertEquals(0, BigDecimal("35.25").compareTo(positive))
-
-    val negative = OrderFlowFieldCatalog.suggestedFootprintDelta(bidRaw = "200", askRaw = "150")
-    assertEquals(0, BigDecimal("-50").compareTo(negative))
-
-    val zero = OrderFlowFieldCatalog.suggestedFootprintDelta(bidRaw = "100.00", askRaw = "100")
-    assertEquals(0, BigDecimal.ZERO.compareTo(zero))
-
-    assertNull(OrderFlowFieldCatalog.suggestedFootprintDelta(bidRaw = "", askRaw = "100"))
-    assertNull(OrderFlowFieldCatalog.suggestedFootprintDelta(bidRaw = "100", askRaw = ""))
-    assertNull(OrderFlowFieldCatalog.suggestedFootprintDelta(bidRaw = "-", askRaw = "100"))
-  }
-
-  @Test
-  fun orderFlowInputValue_missingIsNeverZero() {
+  fun orderFlowInputValue_missingIsNeverZeroAndAcceptsShorthandNumbers() {
     assertTrue(OrderFlowInputValue(textValue = "").isEmptyFor(ObservationValueType.NUMBER))
     assertTrue(OrderFlowInputValue(textValue = "  ").isEmptyFor(ObservationValueType.NUMBER))
     assertTrue(OrderFlowInputValue(textValue = "-").isEmptyFor(ObservationValueType.NUMBER))
     assertTrue(OrderFlowInputValue(textValue = ".").isEmptyFor(ObservationValueType.NUMBER))
+    assertTrue(OrderFlowInputValue(textValue = "abc").isEmptyFor(ObservationValueType.NUMBER))
     assertFalse(OrderFlowInputValue(textValue = "0").isEmptyFor(ObservationValueType.NUMBER))
     assertFalse(OrderFlowInputValue(textValue = "-12.5").isEmptyFor(ObservationValueType.NUMBER))
+    assertFalse(OrderFlowInputValue(textValue = "22K").isEmptyFor(ObservationValueType.NUMBER))
+    assertFalse(OrderFlowInputValue(textValue = "\u22126.8K").isEmptyFor(ObservationValueType.NUMBER))
 
     assertTrue(OrderFlowInputValue(textValue = "   ").isEmptyFor(ObservationValueType.TEXT))
     assertFalse(OrderFlowInputValue(textValue = "ok").isEmptyFor(ObservationValueType.TEXT))
@@ -119,13 +105,28 @@ class OrderFlowLogicTest {
     val draft = TradeDraftDto(
       tradeDateMillis = 1_700_000_000_000L,
       instrument = "NQ",
+      isCvdEntryOverridden = true,
+      isCvdExitOverridden = false,
+      isCvdDirectionOverridden = true,
       orderFlowValues = mapOf(
-        "footprint_bid_volume" to OrderFlowDraftValue(textValue = "450"),
-        "footprint_absorption" to OrderFlowDraftValue(boolValue = true),
+        OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_SOURCE to OrderFlowDraftValue(textValue = "CoinGlass"),
+        OrderFlowFieldCatalog.KEY_FOOTPRINT_NOTES to OrderFlowDraftValue(textValue = "Absorption at low"),
+        OrderFlowFieldCatalog.KEY_CVD_AT_ENTRY to OrderFlowDraftValue(textValue = "12500"),
         "interp_order_flow_bias" to OrderFlowDraftValue(
           textValue = "Bullish",
           note = "manual note",
           source = ObservationSource.USER.name,
+        ),
+      ),
+      flowItems = listOf(
+        TradeFlowItemDraftDto(
+          id = "flow-1",
+          tradeId = "trade-1",
+          itemType = "FOOTPRINT_CANDLE",
+          sortOrder = 0,
+          dataJson = "{\"volume\":22000,\"volume_approx\":true,\"delta\":-6800}",
+          source = "USER",
+          updatedAt = 1_700_000_000_123L,
         ),
       ),
     )

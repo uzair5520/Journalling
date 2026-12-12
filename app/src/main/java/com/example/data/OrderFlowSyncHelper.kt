@@ -2,11 +2,14 @@ package com.example.data
 
 import com.example.data.local.UserSession
 import com.example.data.remote.RemoteObservationFieldDefDto
+import com.example.data.remote.RemoteTradeFlowItemDto
 import com.example.data.remote.RemoteTradeObservationDto
 import com.example.data.remote.SupabaseOrderFlowApi
 import com.example.data.remote.toDomain
 import com.example.data.remote.toRemoteDto
 import com.example.model.ObservationFieldDef
+import com.example.model.TradeFlowItem
+import com.example.model.TradeFlowItemType
 import com.example.model.TradeObservation
 import java.util.UUID
 
@@ -195,6 +198,79 @@ internal object OrderFlowSyncHelper {
         apiKey = authRepository.anonKey,
         authorization = "Bearer ${session.accessToken}",
         observations = toPushRemotely,
+      )
+      if (!pushResponse.isSuccessful) {
+        return SyncResult.Error
+      }
+    }
+
+    return null
+  }
+
+  suspend fun syncTradeFlowItems(
+    api: SupabaseOrderFlowApi,
+    authRepository: SupabaseAuthRepository,
+    tradeRepository: TradeRepository,
+    initialSession: UserSession,
+    onSessionUpdated: (UserSession) -> Unit,
+  ): SyncResult? {
+    var session = initialSession
+    var fetchResponse = api.fetchTradeFlowItems(
+      apiKey = authRepository.anonKey,
+      authorization = "Bearer ${session.accessToken}",
+    )
+
+    if (fetchResponse.code() == 401) {
+      session = authRepository.getValidSession(forceRefresh = true)
+        ?: return SyncResult.NotSignedIn
+      onSessionUpdated(session)
+      fetchResponse = api.fetchTradeFlowItems(
+        apiKey = authRepository.anonKey,
+        authorization = "Bearer ${session.accessToken}",
+      )
+    }
+
+    if (!fetchResponse.isSuccessful) {
+      return SyncResult.Error
+    }
+
+    val localTradeIds = tradeRepository.getAllTradesForSync().map { it.id }.toSet()
+    val remoteItems = fetchResponse.body().orEmpty()
+    val localItems = tradeRepository.getAllTradeFlowItemsForSync()
+
+    val remoteById = remoteItems.associateBy { it.id }
+    val localById = localItems.associateBy { it.id }
+
+    val toSaveLocally = mutableListOf<TradeFlowItem>()
+    val toPushRemotely = mutableListOf<RemoteTradeFlowItemDto>()
+
+    for (remote in remoteItems) {
+      if (!isValidUuid(remote.id) || !isValidUuid(remote.trade_id)) continue
+      if (remote.trade_id !in localTradeIds) continue
+      if (TradeFlowItemType.fromWire(remote.item_type) == null && !remote.is_deleted) continue
+      val local = localById[remote.id]
+      if (local == null || remote.updated_at > local.updatedAt) {
+        toSaveLocally += remote.toDomain()
+      }
+    }
+
+    for (local in localItems) {
+      if (local.tradeId !in localTradeIds) continue
+      val remote = remoteById[local.id]
+      if (remote == null || local.updatedAt > remote.updated_at) {
+        toPushRemotely += local.toRemoteDto()
+      }
+    }
+
+    if (toSaveLocally.isNotEmpty()) {
+      tradeRepository.upsertSyncedTradeFlowItems(toSaveLocally)
+    }
+
+    if (toPushRemotely.isNotEmpty()) {
+      val pushResponse = api.upsertTradeFlowItems(
+        apiKey = authRepository.anonKey,
+        authorization = "Bearer ${session.accessToken}",
+        items = toPushRemotely,
       )
       if (!pushResponse.isSuccessful) {
         return SyncResult.Error

@@ -59,6 +59,7 @@ class MainActivity : FragmentActivity() {
       tradeObservationDao = database.tradeObservationDao(),
       observationFieldDefDao = database.observationFieldDefDao(),
       tradePhotoDao = database.tradePhotoDao(),
+      tradeFlowItemDao = database.tradeFlowItemDao(),
       sessionStore = sessionStore,
     )
     val authRepository = SupabaseAuthRepository(sessionStore)

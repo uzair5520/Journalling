@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -40,13 +38,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,8 +51,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,27 +61,71 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.BuiltInObservationField
+import com.example.model.CvdPointData
+import com.example.model.CvdSeriesCalculator
+import com.example.model.FootprintCandleData
+import com.example.model.LiquidityLevelData
+import com.example.model.LiquiditySummary
 import com.example.model.ObservationFieldDef
 import com.example.model.ObservationKind
 import com.example.model.ObservationSection
 import com.example.model.ObservationValueType
 import com.example.model.OrderFlowFieldCatalog
 import com.example.model.OrderFlowInputValue
-import com.example.model.TradeCalculator
+import com.example.model.TradeFlowItem
+import com.example.model.TradeSessionClassifier
+import java.math.BigDecimal
 
 @Composable
 fun OrderFlowSectionContent(
   valuesByKey: Map<String, OrderFlowInputValue>,
   customFieldDefs: List<ObservationFieldDef>,
+  flowItems: List<TradeFlowItem>,
+  cvdSeries: List<CvdSeriesCalculator.CvdChartPoint>,
+  liquiditySummary: LiquiditySummary,
+  entryPrice: BigDecimal?,
+  stopLoss: BigDecimal?,
+  takeProfit: BigDecimal?,
+  tradeDateMillis: Long,
+  entryTimeMillis: Long?,
+  isCvdEntryOverridden: Boolean,
+  isCvdExitOverridden: Boolean,
+  isCvdDirectionOverridden: Boolean,
+  formResetKey: Any,
   onFieldTextChange: (String, String) -> Unit,
   onFieldBoolChange: (String, Boolean?) -> Unit,
   onOpenAddFieldDialog: (ObservationSection) -> Unit,
   onMoveCustomField: (ObservationSection, String, Boolean) -> Unit,
   onRenameCustomField: (ObservationFieldDef) -> Unit,
   onHideCustomField: (String) -> Unit,
+  onSaveFootprintCandle: (String?, FootprintCandleData, String?) -> Unit,
+  onDeleteFootprintCandle: (String) -> Unit,
+  onCandleLimitReached: () -> Unit,
+  onResetCvdEntryAuto: () -> Unit,
+  onResetCvdExitAuto: () -> Unit,
+  onResetCvdDirectionAuto: () -> Unit,
+  onSaveCvdPoint: (String?, CvdPointData) -> Unit,
+  onDeleteCvdPoint: (String) -> Unit,
+  onSaveLiquidityLevel: (String?, LiquidityLevelData) -> Unit,
+  onDeleteLiquidityLevel: (String) -> Unit,
+  onLiquidityLimitReached: () -> Unit,
 ) {
   val customBySection = remember(customFieldDefs) {
     customFieldDefs.groupBy { it.section }
+  }
+  val footprintCandles = remember(flowItems) {
+    TradeFlowItem.sortFootprintCandles(flowItems)
+  }
+  val manualCvdPoints = remember(flowItems) {
+    TradeFlowItem.sortCvdPoints(flowItems)
+  }
+  val liquidityLevels = remember(flowItems) {
+    TradeFlowItem.sortLiquidityLevels(flowItems)
+  }
+  val chartTimezone = remember(valuesByKey[OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEZONE]?.textValue) {
+    TradeSessionClassifier.sanitizeZoneId(
+      valuesByKey[OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEZONE]?.textValue,
+    )
   }
 
   Column(
@@ -95,12 +135,18 @@ fun OrderFlowSectionContent(
     ObservationSection.entries.forEach { section ->
       val builtIns = OrderFlowFieldCatalog.builtInBySection[section].orEmpty()
       val customs = customBySection[section].orEmpty()
-      val filledCount = remember(valuesByKey, builtIns, customs) {
+      val flowItemCount = when (section) {
+        ObservationSection.FOOTPRINT -> footprintCandles.size
+        ObservationSection.CVD -> manualCvdPoints.size
+        ObservationSection.LIQUIDITY -> liquidityLevels.size
+        else -> 0
+      }
+      val filledCount = remember(valuesByKey, builtIns, customs, flowItemCount) {
         builtIns.count { field ->
           !(valuesByKey[field.key] ?: OrderFlowInputValue()).isEmptyFor(field.valueType)
         } + customs.count { def ->
           !(valuesByKey[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType)
-        }
+        } + flowItemCount
       }
 
       OrderFlowSubSectionCard(
@@ -109,12 +155,38 @@ fun OrderFlowSectionContent(
         builtInFields = builtIns,
         customFields = customs,
         valuesByKey = valuesByKey,
+        footprintCandles = footprintCandles,
+        manualCvdPoints = manualCvdPoints,
+        cvdSeries = cvdSeries,
+        liquidityLevels = liquidityLevels,
+        liquiditySummary = liquiditySummary,
+        entryPrice = entryPrice,
+        stopLoss = stopLoss,
+        takeProfit = takeProfit,
+        chartTimezone = chartTimezone,
+        tradeDateMillis = tradeDateMillis,
+        entryTimeMillis = entryTimeMillis,
+        isCvdEntryOverridden = isCvdEntryOverridden,
+        isCvdExitOverridden = isCvdExitOverridden,
+        isCvdDirectionOverridden = isCvdDirectionOverridden,
+        formResetKey = formResetKey,
         onFieldTextChange = onFieldTextChange,
         onFieldBoolChange = onFieldBoolChange,
         onOpenAddFieldDialog = { onOpenAddFieldDialog(section) },
         onMoveCustomField = { id, moveUp -> onMoveCustomField(section, id, moveUp) },
         onRenameCustomField = onRenameCustomField,
         onHideCustomField = onHideCustomField,
+        onSaveFootprintCandle = onSaveFootprintCandle,
+        onDeleteFootprintCandle = onDeleteFootprintCandle,
+        onCandleLimitReached = onCandleLimitReached,
+        onResetCvdEntryAuto = onResetCvdEntryAuto,
+        onResetCvdExitAuto = onResetCvdExitAuto,
+        onResetCvdDirectionAuto = onResetCvdDirectionAuto,
+        onSaveCvdPoint = onSaveCvdPoint,
+        onDeleteCvdPoint = onDeleteCvdPoint,
+        onSaveLiquidityLevel = onSaveLiquidityLevel,
+        onDeleteLiquidityLevel = onDeleteLiquidityLevel,
+        onLiquidityLimitReached = onLiquidityLimitReached,
       )
     }
   }
@@ -127,12 +199,38 @@ private fun OrderFlowSubSectionCard(
   builtInFields: List<BuiltInObservationField>,
   customFields: List<ObservationFieldDef>,
   valuesByKey: Map<String, OrderFlowInputValue>,
+  footprintCandles: List<Pair<TradeFlowItem, FootprintCandleData>>,
+  manualCvdPoints: List<Pair<TradeFlowItem, CvdPointData>>,
+  cvdSeries: List<CvdSeriesCalculator.CvdChartPoint>,
+  liquidityLevels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+  liquiditySummary: LiquiditySummary,
+  entryPrice: BigDecimal?,
+  stopLoss: BigDecimal?,
+  takeProfit: BigDecimal?,
+  chartTimezone: String,
+  tradeDateMillis: Long,
+  entryTimeMillis: Long?,
+  isCvdEntryOverridden: Boolean,
+  isCvdExitOverridden: Boolean,
+  isCvdDirectionOverridden: Boolean,
+  formResetKey: Any,
   onFieldTextChange: (String, String) -> Unit,
   onFieldBoolChange: (String, Boolean?) -> Unit,
   onOpenAddFieldDialog: () -> Unit,
   onMoveCustomField: (String, Boolean) -> Unit,
   onRenameCustomField: (ObservationFieldDef) -> Unit,
   onHideCustomField: (String) -> Unit,
+  onSaveFootprintCandle: (String?, FootprintCandleData, String?) -> Unit,
+  onDeleteFootprintCandle: (String) -> Unit,
+  onCandleLimitReached: () -> Unit,
+  onResetCvdEntryAuto: () -> Unit,
+  onResetCvdExitAuto: () -> Unit,
+  onResetCvdDirectionAuto: () -> Unit,
+  onSaveCvdPoint: (String?, CvdPointData) -> Unit,
+  onDeleteCvdPoint: (String) -> Unit,
+  onSaveLiquidityLevel: (String?, LiquidityLevelData) -> Unit,
+  onDeleteLiquidityLevel: (String) -> Unit,
+  onLiquidityLimitReached: () -> Unit,
 ) {
   val isInterpretation = section.defaultKind == ObservationKind.INTERPRETATION
   var expanded by rememberSaveable(section.name) { mutableStateOf(true) }
@@ -143,14 +241,19 @@ private fun OrderFlowSubSectionCard(
   )
 
   val containerColor = if (isInterpretation) {
-    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.24f)
+    lerp(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.tertiary, 0.10f)
   } else {
     MaterialTheme.colorScheme.surfaceContainer
   }
   val borderStroke = if (isInterpretation) {
-    BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f))
+    BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary)
   } else {
     BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+  }
+  val dividerColor = if (isInterpretation) {
+    lerp(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.tertiary, 0.35f)
+  } else {
+    MaterialTheme.colorScheme.outlineVariant
   }
 
   Surface(
@@ -217,45 +320,97 @@ private fun OrderFlowSubSectionCard(
         )
       }
 
-      AnimatedVisibility(visible = expanded) {
+      if (expanded) {
         Column(
           modifier = Modifier
             .fillMaxWidth()
             .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          HorizontalDivider(
-            color = if (isInterpretation) {
-              MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
-            } else {
-              MaterialTheme.colorScheme.outlineVariant
-            },
-          )
+          HorizontalDivider(color = dividerColor)
 
-          builtInFields.forEach { field ->
-            val currentValue = valuesByKey[field.key] ?: OrderFlowInputValue()
-            val label = stringResource(field.labelRes)
-            OrderFlowFieldControl(
-              fieldKey = field.key,
-              label = label,
-              valueType = field.valueType,
-              choices = field.choices,
-              multiline = field.multiline,
-              currentValue = currentValue,
-              suggestedDeltaText = if (field.key == OrderFlowFieldCatalog.KEY_FOOTPRINT_VOLUME_DELTA) {
-                OrderFlowFieldCatalog.suggestedFootprintDelta(
-                  bidRaw = valuesByKey[OrderFlowFieldCatalog.KEY_FOOTPRINT_BID_VOLUME]?.textValue,
-                  askRaw = valuesByKey[OrderFlowFieldCatalog.KEY_FOOTPRINT_ASK_VOLUME]?.textValue,
-                )?.let { TradeCalculator.normalizeForStorage(it) }
-              } else {
-                null
-              },
-              onTextChange = { text -> onFieldTextChange(field.key, text) },
-              onBoolChange = { bool -> onFieldBoolChange(field.key, bool) },
-            )
+          when (section) {
+            ObservationSection.FOOTPRINT -> {
+              FootprintCandlesSection(
+                valuesByKey = valuesByKey,
+                tradeLevelBuiltIns = builtInFields,
+                candles = footprintCandles,
+                tradeDateMillis = tradeDateMillis,
+                entryTimeMillis = entryTimeMillis,
+                formResetKey = formResetKey,
+                onFieldTextChange = onFieldTextChange,
+                onFieldBoolChange = onFieldBoolChange,
+                onSaveCandle = onSaveFootprintCandle,
+                onDeleteCandle = onDeleteFootprintCandle,
+                onLimitReached = onCandleLimitReached,
+              )
+            }
+            ObservationSection.CVD -> {
+              CvdSection(
+                valuesByKey = valuesByKey,
+                series = cvdSeries,
+                manualPoints = manualCvdPoints,
+                chartTimezone = chartTimezone,
+                tradeDateMillis = tradeDateMillis,
+                entryTimeMillis = entryTimeMillis,
+                isEntryOverridden = isCvdEntryOverridden,
+                isExitOverridden = isCvdExitOverridden,
+                isDirectionOverridden = isCvdDirectionOverridden,
+                formResetKey = formResetKey,
+                onFieldTextChange = onFieldTextChange,
+                onFieldBoolChange = onFieldBoolChange,
+                onResetEntryAuto = onResetCvdEntryAuto,
+                onResetExitAuto = onResetCvdExitAuto,
+                onResetDirectionAuto = onResetCvdDirectionAuto,
+                onSaveCvdPoint = onSaveCvdPoint,
+                onDeleteCvdPoint = onDeleteCvdPoint,
+              )
+            }
+            ObservationSection.LIQUIDITY -> {
+              LiquiditySection(
+                builtInFields = builtInFields,
+                customFields = customFields,
+                valuesByKey = valuesByKey,
+                levels = liquidityLevels,
+                summary = liquiditySummary,
+                entryPrice = entryPrice,
+                stopLoss = stopLoss,
+                takeProfit = takeProfit,
+                chartTimezone = chartTimezone,
+                tradeDateMillis = tradeDateMillis,
+                entryTimeMillis = entryTimeMillis,
+                formResetKey = formResetKey,
+                onFieldTextChange = onFieldTextChange,
+                onFieldBoolChange = onFieldBoolChange,
+                onSaveLevel = onSaveLiquidityLevel,
+                onDeleteLevel = onDeleteLiquidityLevel,
+                onLimitReached = onLiquidityLimitReached,
+                onMoveCustomField = onMoveCustomField,
+                onRenameCustomField = onRenameCustomField,
+                onHideCustomField = onHideCustomField,
+                onOpenAddCustomField = onOpenAddFieldDialog,
+              )
+            }
+            else -> {
+              builtInFields.forEach { field ->
+                val currentValue = valuesByKey[field.key] ?: OrderFlowInputValue()
+                val label = stringResource(field.labelRes)
+                OrderFlowFieldControl(
+                  fieldKey = field.key,
+                  label = label,
+                  valueType = field.valueType,
+                  choices = field.choices,
+                  multiline = field.multiline,
+                  currentValue = currentValue,
+                  resetKey = formResetKey,
+                  onTextChange = { text -> onFieldTextChange(field.key, text) },
+                  onBoolChange = { bool -> onFieldBoolChange(field.key, bool) },
+                )
+              }
+            }
           }
 
-          if (customFields.isNotEmpty()) {
+          if (section != ObservationSection.LIQUIDITY && customFields.isNotEmpty()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             customFields.forEachIndexed { index, custom ->
               val currentValue = valuesByKey[custom.key] ?: OrderFlowInputValue()
@@ -270,6 +425,7 @@ private fun OrderFlowSubSectionCard(
                 canMoveUp = index > 0,
                 canMoveDown = index < customFields.lastIndex,
                 currentValue = currentValue,
+                resetKey = formResetKey,
                 onTextChange = { text -> onFieldTextChange(custom.key, text) },
                 onBoolChange = { bool -> onFieldBoolChange(custom.key, bool) },
                 onMoveUp = { onMoveCustomField(custom.id, true) },
@@ -340,12 +496,13 @@ private fun KindBadge(isInterpretation: Boolean) {
 }
 
 @Composable
-private fun CustomOrderFlowFieldRow(
+internal fun CustomOrderFlowFieldRow(
   fieldDef: ObservationFieldDef,
   badgeText: String,
   canMoveUp: Boolean,
   canMoveDown: Boolean,
   currentValue: OrderFlowInputValue,
+  resetKey: Any = 0,
   onTextChange: (String) -> Unit,
   onBoolChange: (Boolean?) -> Unit,
   onMoveUp: () -> Unit,
@@ -450,7 +607,7 @@ private fun CustomOrderFlowFieldRow(
       choices = fieldDef.choices,
       multiline = false,
       currentValue = currentValue,
-      suggestedDeltaText = null,
+      resetKey = resetKey,
       onTextChange = onTextChange,
       onBoolChange = onBoolChange,
     )
@@ -459,65 +616,38 @@ private fun CustomOrderFlowFieldRow(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun OrderFlowFieldControl(
+internal fun OrderFlowFieldControl(
   fieldKey: String,
   label: String,
   valueType: ObservationValueType,
   choices: List<String>,
   multiline: Boolean,
   currentValue: OrderFlowInputValue,
-  suggestedDeltaText: String?,
+  resetKey: Any = 0,
   onTextChange: (String) -> Unit,
   onBoolChange: (Boolean?) -> Unit,
 ) {
   when (valueType) {
     ObservationValueType.NUMBER -> {
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        OutlinedTextField(
-          value = currentValue.textValue,
-          onValueChange = { raw -> onTextChange(sanitizeDecimalInput(raw, allowNegative = true)) },
-          label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-          singleLine = true,
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-          modifier = Modifier
-            .fillMaxWidth()
-            .testTag("of_field_$fieldKey"),
-        )
-        if (suggestedDeltaText != null) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text(
-              text = stringResource(R.string.order_flow_suggested_delta, suggestedDeltaText),
-              style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier
-                .weight(1f)
-                .testTag("of_suggested_delta_text"),
-            )
-            TextButton(
-              onClick = { onTextChange(suggestedDeltaText) },
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-              modifier = Modifier
-                .defaultMinSize(minHeight = 48.dp)
-                .testTag("of_use_suggested_delta_button"),
-            ) {
-              Text(text = stringResource(R.string.order_flow_use_suggested))
-            }
-          }
-        }
-      }
+      DebouncedOutlinedTextField(
+        value = currentValue.textValue,
+        onCommit = onTextChange,
+        transformInput = { raw -> sanitizeDecimalInput(raw, allowNegative = true) },
+        resetKey = resetKey,
+        label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("of_field_$fieldKey"),
+      )
     }
 
     ObservationValueType.TEXT -> {
-      OutlinedTextField(
+      DebouncedOutlinedTextField(
         value = currentValue.textValue,
-        onValueChange = onTextChange,
+        onCommit = onTextChange,
+        resetKey = resetKey,
         label = { Text(text = label) },
         singleLine = !multiline,
         modifier = Modifier
@@ -528,11 +658,13 @@ private fun OrderFlowFieldControl(
     }
 
     ObservationValueType.YES_NO -> {
-      val options = listOf<Pair<Boolean?, Int>>(
-        null to R.string.order_flow_bool_unset,
-        true to R.string.order_flow_bool_yes,
-        false to R.string.order_flow_bool_no,
-      )
+      val options = remember {
+        listOf<Pair<Boolean?, Int>>(
+          null to R.string.order_flow_bool_unset,
+          true to R.string.order_flow_bool_yes,
+          false to R.string.order_flow_bool_no,
+        )
+      }
       Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -595,3 +727,4 @@ private fun OrderFlowFieldControl(
     }
   }
 }
+

@@ -15,8 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     TradeObservationEntity::class,
     ObservationFieldDefEntity::class,
     TradePhotoEntity::class,
+    TradeFlowItemEntity::class,
   ],
-  version = 5,
+  version = 6,
   exportSchema = false,
 )
 abstract class JournalDatabase : RoomDatabase() {
@@ -26,6 +27,7 @@ abstract class JournalDatabase : RoomDatabase() {
   abstract fun tradeObservationDao(): TradeObservationDao
   abstract fun observationFieldDefDao(): ObservationFieldDefDao
   abstract fun tradePhotoDao(): TradePhotoDao
+  abstract fun tradeFlowItemDao(): TradeFlowItemDao
 
   companion object {
     val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -202,6 +204,38 @@ abstract class JournalDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `trade_flow_items` (
+            `id` TEXT NOT NULL,
+            `trade_id` TEXT NOT NULL,
+            `item_type` TEXT NOT NULL,
+            `sort_order` INTEGER NOT NULL,
+            `data` TEXT NOT NULL,
+            `source` TEXT NOT NULL,
+            `updated_at` INTEGER NOT NULL,
+            `is_deleted` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent(),
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_trade_flow_items_trade_id` ON `trade_flow_items` (`trade_id`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_trade_flow_items_trade_id_item_type` ON `trade_flow_items` (`trade_id`, `item_type`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_trade_flow_items_updated_at` ON `trade_flow_items` (`updated_at`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_trade_flow_items_is_deleted` ON `trade_flow_items` (`is_deleted`)",
+        )
+      }
+    }
+
     @Volatile
     private var INSTANCE: JournalDatabase? = null
 
@@ -212,7 +246,7 @@ abstract class JournalDatabase : RoomDatabase() {
           JournalDatabase::class.java,
           "journal_database",
         )
-          .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+          .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
           .build()
           .also { INSTANCE = it }
       }

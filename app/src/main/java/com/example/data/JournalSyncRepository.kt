@@ -161,7 +161,20 @@ class JournalSyncRepository(
           return@withContext observationSyncOutcome
         }
 
-        // 6. Sync trade screenshots (storage bucket + /rest/v1/trade_photos) after trades.
+        // 6. Sync trade_flow_items (footprint candles & CVD points) after trades.
+        val flowItemsSyncOutcome = OrderFlowSyncHelper.syncTradeFlowItems(
+          api = ofApi,
+          authRepository = authRepository,
+          tradeRepository = tradeRepository,
+          initialSession = session,
+        ) { refreshed ->
+          session = refreshed
+        }
+        if (flowItemsSyncOutcome != null) {
+          return@withContext flowItemsSyncOutcome
+        }
+
+        // 7. Sync trade screenshots (storage bucket + /rest/v1/trade_photos) after trades.
         val tradePhotoSyncOutcome = TradePhotosSyncHelper.syncTradePhotos(
           tradePhotosApi = tpApi,
           photosBucketApi = pApi,

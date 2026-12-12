@@ -51,11 +51,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -211,6 +213,8 @@ fun EntriesScreen(
         }
       }
     } else {
+      val currentOnEntryClick by rememberUpdatedState(onEntryClick)
+      val currentOnDeleteEntry by rememberUpdatedState(onDeleteEntry)
       LazyColumn(
         modifier = Modifier
           .fillMaxWidth()
@@ -223,17 +227,20 @@ fun EntriesScreen(
         items(
           items = entries,
           key = { it.id },
+          contentType = { "journal_entry" },
         ) { entry ->
           val entryPhotos = photosByEntry[entry.id].orEmpty()
           val formattedDate = remember(entry.dateMillis, entryDateFormatter) {
             entryDateFormatter.format(Date(entry.dateMillis))
           }
+          val onItemClick = remember(entry.id) { { currentOnEntryClick(entry.id) } }
+          val onItemDelete = remember(entry) { { currentOnDeleteEntry(entry) } }
           SwipeableEntryItem(
             entry = entry,
             formattedDate = formattedDate,
             photos = entryPhotos,
-            onClick = { onEntryClick(entry.id) },
-            onDelete = { onDeleteEntry(entry) },
+            onClick = onItemClick,
+            onDelete = onItemDelete,
           )
         }
       }
@@ -745,8 +752,13 @@ private fun EntryCard(
           color = MaterialTheme.colorScheme.primary,
         )
 
+        val moodChipBg = lerp(
+          MaterialTheme.colorScheme.surfaceContainerLow,
+          MaterialTheme.colorScheme.primaryContainer,
+          0.65f,
+        )
         Surface(
-          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+          color = moodChipBg,
           shape = MaterialTheme.shapes.small,
         ) {
           Row(
@@ -795,6 +807,7 @@ private fun EntryCard(
           items(
             items = photos,
             key = { it.id },
+            contentType = { "entry_thumbnail" },
           ) { photo ->
             PhotoThumbnail(
               photo = photo,

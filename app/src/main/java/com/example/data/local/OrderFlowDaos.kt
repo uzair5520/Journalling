@@ -70,3 +70,27 @@ interface ObservationFieldDefDao {
   @Query("DELETE FROM observation_field_defs WHERE id IN (:ids)")
   suspend fun deleteByIds(ids: List<String>)
 }
+
+@Dao
+interface TradeFlowItemDao {
+  @Query(
+    """
+    SELECT * FROM trade_flow_items
+    WHERE trade_id = :tradeId AND is_deleted = 0
+    ORDER BY sort_order ASC, updated_at ASC
+    """,
+  )
+  suspend fun getActiveItemsForTrade(tradeId: String): List<TradeFlowItemEntity>
+
+  @Query("SELECT * FROM trade_flow_items WHERE trade_id = :tradeId")
+  suspend fun getAllItemsForTrade(tradeId: String): List<TradeFlowItemEntity>
+
+  @Query("SELECT * FROM trade_flow_items")
+  suspend fun getAllItemsIncludingDeleted(): List<TradeFlowItemEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertItems(items: List<TradeFlowItemEntity>)
+
+  @Query("DELETE FROM trade_flow_items WHERE id IN (:ids)")
+  suspend fun deleteByIds(ids: List<String>)
+}

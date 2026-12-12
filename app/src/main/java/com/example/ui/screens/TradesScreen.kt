@@ -39,7 +39,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +76,9 @@ fun TradesScreen(
     .fillMaxWidth()
     .widthIn(max = 600.dp)
 
+  val currentOnTradeClick by rememberUpdatedState(onTradeClick)
+  val currentOnDeleteTrade by rememberUpdatedState(onDeleteTrade)
+
   LazyColumn(
     modifier = modifier
       .fillMaxSize()
@@ -82,7 +87,7 @@ fun TradesScreen(
     verticalArrangement = Arrangement.spacedBy(14.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item(key = "trades_header") {
+    item(key = "trades_header", contentType = "trades_header") {
       Row(
         modifier = contentWidth,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -126,7 +131,7 @@ fun TradesScreen(
     }
 
     if (hasNewTradeDraft) {
-      item(key = "trades_draft_banner") {
+      item(key = "trades_draft_banner", contentType = "trades_draft_banner") {
         Surface(
           modifier = contentWidth
             .clip(MaterialTheme.shapes.medium)
@@ -166,7 +171,7 @@ fun TradesScreen(
     }
 
     if (trades.isEmpty()) {
-      item(key = "trades_empty") {
+      item(key = "trades_empty", contentType = "trades_empty") {
         Column(
           modifier = contentWidth
             .padding(vertical = 64.dp, horizontal = 16.dp)
@@ -223,18 +228,21 @@ fun TradesScreen(
       items(
         items = trades,
         key = { it.id },
+        contentType = { "trade_card" },
       ) { trade ->
+        val onItemClick = remember(trade.id) { { currentOnTradeClick(trade.id) } }
+        val onItemDelete = remember(trade) { { currentOnDeleteTrade(trade) } }
         SwipeableTradeCard(
           trade = trade,
           photoCount = photoCountsByTrade[trade.id] ?: 0,
-          onClick = { onTradeClick(trade.id) },
-          onDelete = { onDeleteTrade(trade) },
+          onClick = onItemClick,
+          onDelete = onItemDelete,
           modifier = contentWidth,
         )
       }
     }
 
-    item(key = "trades_bottom_spacer") {
+    item(key = "trades_bottom_spacer", contentType = "trades_bottom_spacer") {
       Spacer(modifier = Modifier.height(12.dp))
     }
   }

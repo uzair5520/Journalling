@@ -1,6 +1,7 @@
 package com.example.model
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.example.R
 import java.math.BigDecimal
 import java.util.UUID
@@ -80,6 +81,7 @@ enum class ObservationSource {
   }
 }
 
+@Immutable
 data class TradeObservation(
   val id: String = UUID.randomUUID().toString(),
   val tradeId: String,
@@ -95,6 +97,7 @@ data class TradeObservation(
   val isDeleted: Boolean = false,
 )
 
+@Immutable
 data class ObservationFieldDef(
   val id: String = UUID.randomUUID().toString(),
   val section: ObservationSection,
@@ -108,6 +111,7 @@ data class ObservationFieldDef(
   val isDeleted: Boolean = false,
 )
 
+@Immutable
 data class BuiltInObservationField(
   val key: String,
   val section: ObservationSection,
@@ -118,6 +122,7 @@ data class BuiltInObservationField(
   val multiline: Boolean = false,
 )
 
+@Immutable
 data class OrderFlowInputValue(
   val textValue: String = "",
   val boolValue: Boolean? = null,
@@ -125,7 +130,7 @@ data class OrderFlowInputValue(
   val source: ObservationSource = ObservationSource.USER,
 ) {
   fun isEmptyFor(valueType: ObservationValueType): Boolean = when (valueType) {
-    ObservationValueType.NUMBER -> TradeCalculator.parseDecimal(textValue) == null
+    ObservationValueType.NUMBER -> OrderFlowNumberParser.parseDecimal(textValue) == null
     ObservationValueType.TEXT, ObservationValueType.CHOICE -> textValue.trim().isEmpty()
     ObservationValueType.YES_NO -> boolValue == null
   }
@@ -159,32 +164,55 @@ data class StarterPackFieldSpec(
 )
 
 object OrderFlowFieldCatalog {
-  const val KEY_FOOTPRINT_BID_VOLUME = "footprint_bid_volume"
-  const val KEY_FOOTPRINT_ASK_VOLUME = "footprint_ask_volume"
-  const val KEY_FOOTPRINT_VOLUME_DELTA = "footprint_volume_delta"
+  const val KEY_FOOTPRINT_CHART_SOURCE = "footprint_chart_source"
+  const val KEY_FOOTPRINT_CHART_SCOPE = "footprint_chart_scope"
+  const val KEY_FOOTPRINT_CHART_TIMEFRAME = "footprint_chart_timeframe"
+  const val KEY_FOOTPRINT_CHART_TIMEZONE = "footprint_chart_timezone"
+  const val KEY_FOOTPRINT_NAKED_POC_LEVELS = "footprint_naked_poc_levels"
+  const val KEY_FOOTPRINT_NOTES = "footprint_notes"
+
+  const val KEY_CVD_AT_ENTRY = "cvd_at_entry"
+  const val KEY_CVD_AT_EXIT = "cvd_at_exit"
+  const val KEY_CVD_DIRECTION = "cvd_direction"
+  const val KEY_CVD_TYPE = "cvd_type"
+  const val KEY_CVD_DELTA_DIVERGENCE = "cvd_delta_divergence"
+  const val KEY_CVD_PRICE_CVD_DIVERGENCE = "cvd_price_cvd_divergence"
+  const val KEY_CVD_DELTA_CONFIRMATION = "cvd_delta_confirmation"
+  const val KEY_CVD_ABSORPTION_SEEN = "cvd_absorption_seen"
+  const val KEY_CVD_DIVERGENCE_PRICE_1 = "cvd_divergence_price_1"
+  const val KEY_CVD_DIVERGENCE_PRICE_2 = "cvd_divergence_price_2"
+  const val KEY_CVD_NOTES = "cvd_notes"
 
   val builtInFields: List<BuiltInObservationField> = listOf(
-    // A. Footprint (Observed)
+    // A. Footprint chart metadata & trade-level observations (Observed)
     BuiltInObservationField(
-      key = KEY_FOOTPRINT_BID_VOLUME,
+      key = KEY_FOOTPRINT_CHART_SOURCE,
       section = ObservationSection.FOOTPRINT,
       kind = ObservationKind.OBSERVED,
-      valueType = ObservationValueType.NUMBER,
-      labelRes = R.string.of_footprint_bid_volume,
+      valueType = ObservationValueType.CHOICE,
+      labelRes = R.string.of_fp_chart_source,
+      choices = FootprintChartSource.entries.map { it.wireValue },
     ),
     BuiltInObservationField(
-      key = KEY_FOOTPRINT_ASK_VOLUME,
+      key = KEY_FOOTPRINT_CHART_SCOPE,
       section = ObservationSection.FOOTPRINT,
       kind = ObservationKind.OBSERVED,
-      valueType = ObservationValueType.NUMBER,
-      labelRes = R.string.of_footprint_ask_volume,
+      valueType = ObservationValueType.TEXT,
+      labelRes = R.string.of_fp_chart_scope,
     ),
     BuiltInObservationField(
-      key = KEY_FOOTPRINT_VOLUME_DELTA,
+      key = KEY_FOOTPRINT_CHART_TIMEFRAME,
       section = ObservationSection.FOOTPRINT,
       kind = ObservationKind.OBSERVED,
-      valueType = ObservationValueType.NUMBER,
-      labelRes = R.string.of_footprint_volume_delta,
+      valueType = ObservationValueType.TEXT,
+      labelRes = R.string.of_fp_chart_timeframe,
+    ),
+    BuiltInObservationField(
+      key = KEY_FOOTPRINT_CHART_TIMEZONE,
+      section = ObservationSection.FOOTPRINT,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.TEXT,
+      labelRes = R.string.of_fp_chart_timezone,
     ),
     BuiltInObservationField(
       key = "footprint_diagonal_imbalance",
@@ -199,20 +227,6 @@ object OrderFlowFieldCatalog {
       kind = ObservationKind.OBSERVED,
       valueType = ObservationValueType.YES_NO,
       labelRes = R.string.of_footprint_stacked_imbalance,
-    ),
-    BuiltInObservationField(
-      key = "footprint_absorption",
-      section = ObservationSection.FOOTPRINT,
-      kind = ObservationKind.OBSERVED,
-      valueType = ObservationValueType.YES_NO,
-      labelRes = R.string.of_footprint_absorption,
-    ),
-    BuiltInObservationField(
-      key = "footprint_exhaustion",
-      section = ObservationSection.FOOTPRINT,
-      kind = ObservationKind.OBSERVED,
-      valueType = ObservationValueType.YES_NO,
-      labelRes = R.string.of_footprint_exhaustion,
     ),
     BuiltInObservationField(
       key = "footprint_initiative_buying",
@@ -243,7 +257,14 @@ object OrderFlowFieldCatalog {
       labelRes = R.string.of_footprint_aggressive_selling,
     ),
     BuiltInObservationField(
-      key = "footprint_notes",
+      key = KEY_FOOTPRINT_NAKED_POC_LEVELS,
+      section = ObservationSection.FOOTPRINT,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.TEXT,
+      labelRes = R.string.of_footprint_naked_poc_levels,
+    ),
+    BuiltInObservationField(
+      key = KEY_FOOTPRINT_NOTES,
       section = ObservationSection.FOOTPRINT,
       kind = ObservationKind.OBSERVED,
       valueType = ObservationValueType.TEXT,
@@ -253,64 +274,79 @@ object OrderFlowFieldCatalog {
 
     // B. CVD (Observed)
     BuiltInObservationField(
-      key = "cvd_at_entry",
+      key = KEY_CVD_AT_ENTRY,
       section = ObservationSection.CVD,
       kind = ObservationKind.OBSERVED,
       valueType = ObservationValueType.NUMBER,
       labelRes = R.string.of_cvd_at_entry,
     ),
     BuiltInObservationField(
-      key = "cvd_at_exit",
+      key = KEY_CVD_AT_EXIT,
       section = ObservationSection.CVD,
       kind = ObservationKind.OBSERVED,
       valueType = ObservationValueType.NUMBER,
       labelRes = R.string.of_cvd_at_exit,
     ),
     BuiltInObservationField(
-      key = "cvd_direction",
+      key = KEY_CVD_DIRECTION,
       section = ObservationSection.CVD,
       kind = ObservationKind.OBSERVED,
       valueType = ObservationValueType.CHOICE,
       labelRes = R.string.of_cvd_direction,
-      choices = listOf("Rising", "Falling", "Flat"),
+      choices = CvdDirection.entries.map { it.wireValue },
     ),
     BuiltInObservationField(
-      key = "cvd_delta_divergence",
+      key = KEY_CVD_TYPE,
+      section = ObservationSection.CVD,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.CHOICE,
+      labelRes = R.string.of_cvd_type,
+      choices = CvdType.entries.map { it.wireValue },
+    ),
+    BuiltInObservationField(
+      key = KEY_CVD_DELTA_DIVERGENCE,
       section = ObservationSection.CVD,
       kind = ObservationKind.OBSERVED,
       valueType = ObservationValueType.YES_NO,
       labelRes = R.string.of_cvd_delta_divergence,
     ),
     BuiltInObservationField(
-      key = "cvd_price_cvd_divergence",
+      key = KEY_CVD_PRICE_CVD_DIVERGENCE,
       section = ObservationSection.CVD,
       kind = ObservationKind.OBSERVED,
       valueType = ObservationValueType.YES_NO,
       labelRes = R.string.of_cvd_price_cvd_divergence,
     ),
     BuiltInObservationField(
-      key = "cvd_delta_confirmation",
+      key = KEY_CVD_DELTA_CONFIRMATION,
       section = ObservationSection.CVD,
       kind = ObservationKind.OBSERVED,
       valueType = ObservationValueType.YES_NO,
       labelRes = R.string.of_cvd_delta_confirmation,
     ),
     BuiltInObservationField(
-      key = "cvd_delta_trend",
+      key = KEY_CVD_ABSORPTION_SEEN,
       section = ObservationSection.CVD,
       kind = ObservationKind.OBSERVED,
-      valueType = ObservationValueType.TEXT,
-      labelRes = R.string.of_cvd_delta_trend,
+      valueType = ObservationValueType.YES_NO,
+      labelRes = R.string.of_cvd_absorption_seen,
     ),
     BuiltInObservationField(
-      key = "cvd_session_reset_baseline",
+      key = KEY_CVD_DIVERGENCE_PRICE_1,
       section = ObservationSection.CVD,
       kind = ObservationKind.OBSERVED,
-      valueType = ObservationValueType.TEXT,
-      labelRes = R.string.of_cvd_session_reset_baseline,
+      valueType = ObservationValueType.NUMBER,
+      labelRes = R.string.of_cvd_divergence_price_1,
     ),
     BuiltInObservationField(
-      key = "cvd_notes",
+      key = KEY_CVD_DIVERGENCE_PRICE_2,
+      section = ObservationSection.CVD,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.NUMBER,
+      labelRes = R.string.of_cvd_divergence_price_2,
+    ),
+    BuiltInObservationField(
+      key = KEY_CVD_NOTES,
       section = ObservationSection.CVD,
       kind = ObservationKind.OBSERVED,
       valueType = ObservationValueType.TEXT,
@@ -558,11 +594,4 @@ object OrderFlowFieldCatalog {
 
   fun newCustomFieldKey(): String =
     "custom_${UUID.randomUUID().toString().replace("-", "").take(8)}"
-
-  fun suggestedFootprintDelta(bidRaw: String?, askRaw: String?): BigDecimal? {
-    val bid = TradeCalculator.parseDecimal(bidRaw) ?: return null
-    val ask = TradeCalculator.parseDecimal(askRaw) ?: return null
-    val diff = ask.subtract(bid).stripTrailingZeros()
-    return if (diff.compareTo(BigDecimal.ZERO) == 0) BigDecimal.ZERO else diff
-  }
 }

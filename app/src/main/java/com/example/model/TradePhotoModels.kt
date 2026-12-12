@@ -1,6 +1,7 @@
 package com.example.model
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.example.R
 import java.util.UUID
 
@@ -25,6 +26,7 @@ enum class TradePhotoCategory(
   }
 }
 
+@Immutable
 data class TradePhoto(
   val id: String = UUID.randomUUID().toString(),
   val tradeId: String,

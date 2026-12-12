@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material.icons.outlined.Spa
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.R
 import java.util.UUID
@@ -24,6 +25,7 @@ enum class Mood(
   STRESSED(R.string.mood_stressed, Icons.Outlined.Cloud),
 }
 
+@Immutable
 data class JournalEntry(
   val id: String = UUID.randomUUID().toString(),
   val title: String,

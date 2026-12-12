@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Patterns
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -73,6 +74,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 
+@Immutable
 data class NewEntryUiState(
   val draftEntryId: String = UUID.randomUUID().toString(),
   val title: String = "",
@@ -83,6 +85,7 @@ data class NewEntryUiState(
   val isProcessingPhoto: Boolean = false,
 )
 
+@Immutable
 data class AuthUiState(
   val emailInput: String = "",
   val passwordInput: String = "",
@@ -109,6 +112,7 @@ data class PendingDetailCaption(
   val caption: String,
 )
 
+@Immutable
 data class AppUpdateUiState(
   val versionName: String,
   val versionCode: Long,
@@ -125,6 +129,7 @@ data class AppUpdateUiState(
   val needsInstallPermission: Boolean = false,
 )
 
+@Immutable
 data class ReviewUiState(
   val window: ReviewPeriodWindow = ReviewPeriodCalculator.buildWindow(ReviewPeriod.WEEK, 0),
   val stats: ReviewPeriodStats = ReviewPeriodStats(
@@ -154,11 +159,13 @@ data class AppLockScreenUiState(
   val canUseBiometric: Boolean = false,
 )
 
+@Immutable
 data class VerifyPinDialogUiState(
   val isVerifying: Boolean = false,
   val remainingTries: Int? = null,
 )
 
+@Immutable
 data class ForgotPinUiState(
   val isVerifyingPassword: Boolean = false,
   val isPasswordVerified: Boolean = false,
@@ -166,6 +173,7 @@ data class ForgotPinUiState(
   val errorText: String? = null,
 )
 
+@Immutable
 data class ExportUiState(
   val rangeOption: ExportRangeOption = ExportRangeOption.ALL,
   val customFromMillis: Long? = null,

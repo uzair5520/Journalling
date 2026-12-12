@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -78,7 +77,11 @@ import com.example.model.TradeOutcome
 import com.example.model.TradeSessionClassifier
 import com.example.model.TradeStatus
 import com.example.model.TradingSession
+import com.example.ui.TradeExecSectionState
 import com.example.ui.TradeFormState
+import com.example.ui.TradeIdSectionState
+import com.example.ui.TradePsychSectionState
+import com.example.ui.TradeReviewSectionState
 import com.example.ui.theme.LocalTradeColors
 import java.math.BigDecimal
 import kotlin.math.roundToInt
@@ -162,7 +165,7 @@ fun CollapsibleTradeSectionCard(
         )
       }
 
-      AnimatedVisibility(visible = expanded) {
+      if (expanded) {
         Column(
           modifier = Modifier
             .fillMaxWidth()
@@ -180,7 +183,8 @@ fun CollapsibleTradeSectionCard(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TradeIdentificationSectionContent(
-  state: TradeFormState,
+  state: TradeIdSectionState,
+  formResetKey: Any,
   onOpenTradeDatePicker: () -> Unit,
   onUpdate: ((TradeFormState) -> TradeFormState) -> Unit,
   onSelectSessionManual: (TradingSession?) -> Unit,
@@ -231,11 +235,12 @@ fun TradeIdentificationSectionContent(
     }
   }
 
-  OutlinedTextField(
+  DebouncedOutlinedTextField(
     value = state.instrument,
-    onValueChange = { value ->
+    onCommit = { value ->
       onUpdate { it.copy(instrument = value, showInstrumentError = false) }
     },
+    resetKey = formResetKey,
     label = { Text(text = stringResource(R.string.trade_field_instrument_required)) },
     placeholder = { Text(text = stringResource(R.string.trade_field_instrument_hint)) },
     isError = state.showInstrumentError,
@@ -326,18 +331,20 @@ fun TradeIdentificationSectionContent(
     modifier = Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    OutlinedTextField(
+    DebouncedOutlinedTextField(
       value = state.broker,
-      onValueChange = { value -> onUpdate { it.copy(broker = value) } },
+      onCommit = { value -> onUpdate { it.copy(broker = value) } },
+      resetKey = formResetKey,
       label = { Text(text = stringResource(R.string.trade_field_broker)) },
       singleLine = true,
       modifier = Modifier
         .weight(1f)
         .testTag("trade_broker_input"),
     )
-    OutlinedTextField(
+    DebouncedOutlinedTextField(
       value = state.account,
-      onValueChange = { value -> onUpdate { it.copy(account = value) } },
+      onCommit = { value -> onUpdate { it.copy(account = value) } },
+      resetKey = formResetKey,
       label = { Text(text = stringResource(R.string.trade_field_account)) },
       singleLine = true,
       modifier = Modifier
@@ -350,18 +357,20 @@ fun TradeIdentificationSectionContent(
     modifier = Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    OutlinedTextField(
+    DebouncedOutlinedTextField(
       value = state.strategy,
-      onValueChange = { value -> onUpdate { it.copy(strategy = value) } },
+      onCommit = { value -> onUpdate { it.copy(strategy = value) } },
+      resetKey = formResetKey,
       label = { Text(text = stringResource(R.string.trade_field_strategy)) },
       singleLine = true,
       modifier = Modifier
         .weight(1f)
         .testTag("trade_strategy_input"),
     )
-    OutlinedTextField(
+    DebouncedOutlinedTextField(
       value = state.setup,
-      onValueChange = { value -> onUpdate { it.copy(setup = value) } },
+      onCommit = { value -> onUpdate { it.copy(setup = value) } },
+      resetKey = formResetKey,
       label = { Text(text = stringResource(R.string.trade_field_setup)) },
       singleLine = true,
       modifier = Modifier
@@ -370,9 +379,10 @@ fun TradeIdentificationSectionContent(
     )
   }
 
-  OutlinedTextField(
+  DebouncedOutlinedTextField(
     value = state.tradeCode,
-    onValueChange = { value -> onUpdate { it.copy(tradeCode = value) } },
+    onCommit = { value -> onUpdate { it.copy(tradeCode = value) } },
+    resetKey = formResetKey,
     label = { Text(text = stringResource(R.string.trade_field_code)) },
     singleLine = true,
     modifier = Modifier
@@ -462,8 +472,9 @@ fun TradeIdentificationSectionContent(
 
 @Composable
 fun TradeExecutionSectionContent(
-  state: TradeFormState,
+  state: TradeExecSectionState,
   metrics: TradeComputedMetrics,
+  formResetKey: Any,
   onUpdate: ((TradeFormState) -> TradeFormState) -> Unit,
   onPickEntryTime: () -> Unit,
   onClearEntryTime: () -> Unit,
@@ -477,6 +488,7 @@ fun TradeExecutionSectionContent(
     DecimalInputField(
       value = state.entryPriceText,
       onValueChange = { v -> onUpdate { it.copy(entryPriceText = v) } },
+      resetKey = formResetKey,
       label = stringResource(R.string.trade_field_entry_price),
       allowNegative = false,
       modifier = Modifier
@@ -486,6 +498,7 @@ fun TradeExecutionSectionContent(
     DecimalInputField(
       value = state.exitPriceText,
       onValueChange = { v -> onUpdate { it.copy(exitPriceText = v) } },
+      resetKey = formResetKey,
       label = stringResource(R.string.trade_field_exit_price),
       allowNegative = false,
       modifier = Modifier
@@ -501,6 +514,7 @@ fun TradeExecutionSectionContent(
     DecimalInputField(
       value = state.stopLossText,
       onValueChange = { v -> onUpdate { it.copy(stopLossText = v) } },
+      resetKey = formResetKey,
       label = stringResource(R.string.trade_field_stop_loss),
       allowNegative = false,
       modifier = Modifier
@@ -510,6 +524,7 @@ fun TradeExecutionSectionContent(
     DecimalInputField(
       value = state.takeProfitText,
       onValueChange = { v -> onUpdate { it.copy(takeProfitText = v) } },
+      resetKey = formResetKey,
       label = stringResource(R.string.trade_field_take_profit),
       allowNegative = false,
       modifier = Modifier
@@ -525,6 +540,7 @@ fun TradeExecutionSectionContent(
     DecimalInputField(
       value = state.sizeText,
       onValueChange = { v -> onUpdate { it.copy(sizeText = v) } },
+      resetKey = formResetKey,
       label = stringResource(R.string.trade_field_size),
       allowNegative = false,
       modifier = Modifier
@@ -534,6 +550,7 @@ fun TradeExecutionSectionContent(
     DecimalInputField(
       value = state.pointValueText,
       onValueChange = { v -> onUpdate { it.copy(pointValueText = v) } },
+      resetKey = formResetKey,
       label = stringResource(R.string.trade_field_point_value),
       allowNegative = false,
       modifier = Modifier
@@ -567,6 +584,7 @@ fun TradeExecutionSectionContent(
     DecimalInputField(
       value = state.feesText,
       onValueChange = { v -> onUpdate { it.copy(feesText = v) } },
+      resetKey = formResetKey,
       label = stringResource(R.string.trade_field_fees),
       allowNegative = false,
       modifier = Modifier
@@ -576,6 +594,7 @@ fun TradeExecutionSectionContent(
     DecimalInputField(
       value = state.slippageText,
       onValueChange = { v -> onUpdate { it.copy(slippageText = v) } },
+      resetKey = formResetKey,
       label = stringResource(R.string.trade_field_slippage),
       allowNegative = true,
       modifier = Modifier
@@ -593,6 +612,7 @@ fun TradeExecutionSectionContent(
   DecimalInputField(
     value = state.accountSizeText,
     onValueChange = { v -> onUpdate { it.copy(accountSizeText = v) } },
+    resetKey = formResetKey,
     label = stringResource(R.string.trade_field_account_size),
     allowNegative = false,
     modifier = Modifier
@@ -633,10 +653,11 @@ fun TradeExecutionSectionContent(
     )
   }
 
-  AnimatedVisibility(visible = state.pnlIsManual) {
+  if (state.pnlIsManual) {
     DecimalInputField(
       value = state.manualGrossPnlText,
       onValueChange = { v -> onUpdate { it.copy(manualGrossPnlText = v) } },
+      resetKey = formResetKey,
       label = stringResource(R.string.trade_field_manual_gross_pnl),
       allowNegative = true,
       modifier = Modifier
@@ -785,12 +806,14 @@ private fun MetricPairRow(
 
 @Composable
 fun TradePsychologySectionContent(
-  state: TradeFormState,
+  state: TradePsychSectionState,
+  formResetKey: Any,
   onUpdate: ((TradeFormState) -> TradeFormState) -> Unit,
 ) {
-  OutlinedTextField(
+  DebouncedOutlinedTextField(
     value = state.preTradeEmotion,
-    onValueChange = { v -> onUpdate { it.copy(preTradeEmotion = v) } },
+    onCommit = { v -> onUpdate { it.copy(preTradeEmotion = v) } },
+    resetKey = formResetKey,
     label = { Text(text = stringResource(R.string.trade_field_pre_emotion)) },
     singleLine = true,
     modifier = Modifier
@@ -879,9 +902,10 @@ fun TradePsychologySectionContent(
     )
   }
 
-  OutlinedTextField(
+  DebouncedOutlinedTextField(
     value = state.executionNotes,
-    onValueChange = { v -> onUpdate { it.copy(executionNotes = v) } },
+    onCommit = { v -> onUpdate { it.copy(executionNotes = v) } },
+    resetKey = formResetKey,
     label = { Text(text = stringResource(R.string.trade_field_execution_notes)) },
     modifier = Modifier
       .fillMaxWidth()
@@ -893,7 +917,8 @@ fun TradePsychologySectionContent(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TradeReviewSectionContent(
-  state: TradeFormState,
+  state: TradeReviewSectionState,
+  formResetKey: Any,
   onToggleMistake: (String) -> Unit,
   onAddCustomMistake: (String) -> Unit,
   onUpdate: ((TradeFormState) -> TradeFormState) -> Unit,
@@ -985,6 +1010,7 @@ fun TradeReviewSectionContent(
   DecimalInputField(
     value = state.mistakeImpactText,
     onValueChange = { v -> onUpdate { it.copy(mistakeImpactText = v) } },
+    resetKey = formResetKey,
     label = stringResource(R.string.trade_field_mistake_impact),
     allowNegative = true,
     modifier = Modifier
@@ -992,9 +1018,10 @@ fun TradeReviewSectionContent(
       .testTag("trade_mistake_impact_input"),
   )
 
-  OutlinedTextField(
+  DebouncedOutlinedTextField(
     value = state.dailyRiskLimitStatus,
-    onValueChange = { v -> onUpdate { it.copy(dailyRiskLimitStatus = v) } },
+    onCommit = { v -> onUpdate { it.copy(dailyRiskLimitStatus = v) } },
+    resetKey = formResetKey,
     label = { Text(text = stringResource(R.string.trade_field_daily_risk_status)) },
     placeholder = { Text(text = stringResource(R.string.trade_field_daily_risk_hint)) },
     singleLine = true,
@@ -1003,9 +1030,10 @@ fun TradeReviewSectionContent(
       .testTag("trade_daily_risk_status_input"),
   )
 
-  OutlinedTextField(
+  DebouncedOutlinedTextField(
     value = state.postTradeEmotion,
-    onValueChange = { v -> onUpdate { it.copy(postTradeEmotion = v) } },
+    onCommit = { v -> onUpdate { it.copy(postTradeEmotion = v) } },
+    resetKey = formResetKey,
     label = { Text(text = stringResource(R.string.trade_field_post_emotion)) },
     singleLine = true,
     modifier = Modifier
@@ -1013,9 +1041,10 @@ fun TradeReviewSectionContent(
       .testTag("trade_post_emotion_input"),
   )
 
-  OutlinedTextField(
+  DebouncedOutlinedTextField(
     value = state.didWell,
-    onValueChange = { v -> onUpdate { it.copy(didWell = v) } },
+    onCommit = { v -> onUpdate { it.copy(didWell = v) } },
+    resetKey = formResetKey,
     label = { Text(text = stringResource(R.string.trade_field_did_well)) },
     modifier = Modifier
       .fillMaxWidth()
@@ -1023,9 +1052,10 @@ fun TradeReviewSectionContent(
       .testTag("trade_did_well_input"),
   )
 
-  OutlinedTextField(
+  DebouncedOutlinedTextField(
     value = state.mistakesRootCause,
-    onValueChange = { v -> onUpdate { it.copy(mistakesRootCause = v) } },
+    onCommit = { v -> onUpdate { it.copy(mistakesRootCause = v) } },
+    resetKey = formResetKey,
     label = { Text(text = stringResource(R.string.trade_field_root_cause)) },
     modifier = Modifier
       .fillMaxWidth()
@@ -1033,9 +1063,10 @@ fun TradeReviewSectionContent(
       .testTag("trade_root_cause_input"),
   )
 
-  OutlinedTextField(
+  DebouncedOutlinedTextField(
     value = state.lessonsNextAction,
-    onValueChange = { v -> onUpdate { it.copy(lessonsNextAction = v) } },
+    onCommit = { v -> onUpdate { it.copy(lessonsNextAction = v) } },
+    resetKey = formResetKey,
     label = { Text(text = stringResource(R.string.trade_field_lessons)) },
     modifier = Modifier
       .fillMaxWidth()
@@ -1048,13 +1079,16 @@ fun TradeReviewSectionContent(
 private fun DecimalInputField(
   value: String,
   onValueChange: (String) -> Unit,
+  resetKey: Any,
   label: String,
   allowNegative: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  OutlinedTextField(
+  DebouncedOutlinedTextField(
     value = value,
-    onValueChange = { raw -> onValueChange(sanitizeDecimalInput(raw, allowNegative)) },
+    onCommit = onValueChange,
+    resetKey = resetKey,
+    transformInput = { raw -> sanitizeDecimalInput(raw, allowNegative) },
     label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     singleLine = true,
     keyboardOptions = KeyboardOptions(

@@ -83,6 +83,7 @@ import java.io.File
 fun ChartDocumentationSectionContent(
   photos: List<TradePhoto>,
   isProcessingPhoto: Boolean,
+  formResetKey: Any = 0,
   onAddPhotos: (TradePhotoCategory, List<Uri>) -> Unit,
   onReplacePhoto: (String, Uri) -> Unit,
   onDeletePhoto: (String) -> Unit,
@@ -225,6 +226,7 @@ fun ChartDocumentationSectionContent(
         slotPhotos = categoryPhotos,
         canAdd = canAdd,
         isProcessing = isProcessingPhoto,
+        formResetKey = formResetKey,
         onAddClick = { launchAddForCategory(category) },
         onOpenViewer = { photoId -> viewerPhotoId = photoId },
         onReplaceClick = launchReplaceForPhoto,
@@ -259,6 +261,7 @@ private fun TradePhotoCategorySlotCard(
   slotPhotos: List<TradePhoto>,
   canAdd: Boolean,
   isProcessing: Boolean,
+  formResetKey: Any,
   onAddClick: () -> Unit,
   onOpenViewer: (String) -> Unit,
   onReplaceClick: (String) -> Unit,
@@ -331,6 +334,7 @@ private fun TradePhotoCategorySlotCard(
           slotPhotos.forEach { photo ->
             TradePhotoItemCard(
               photo = photo,
+              formResetKey = formResetKey,
               onOpenViewer = { onOpenViewer(photo.id) },
               onReplace = { onReplaceClick(photo.id) },
               onDelete = { onDeleteClick(photo.id) },
@@ -347,6 +351,7 @@ private fun TradePhotoCategorySlotCard(
 @Composable
 private fun TradePhotoItemCard(
   photo: TradePhoto,
+  formResetKey: Any,
   onOpenViewer: () -> Unit,
   onReplace: () -> Unit,
   onDelete: () -> Unit,
@@ -363,7 +368,7 @@ private fun TradePhotoItemCard(
       .testTag("trade_photo_item_${photo.id}"),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
     shape = MaterialTheme.shapes.small,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Column(
       modifier = Modifier
@@ -485,9 +490,10 @@ private fun TradePhotoItemCard(
         }
       }
 
-      OutlinedTextField(
+      DebouncedOutlinedTextField(
         value = photo.description.orEmpty(),
-        onValueChange = onUpdateDescription,
+        onCommit = onUpdateDescription,
+        resetKey = formResetKey,
         label = { Text(text = stringResource(R.string.trade_photo_description_label)) },
         placeholder = { Text(text = stringResource(R.string.trade_photo_description_hint)) },
         maxLines = 3,

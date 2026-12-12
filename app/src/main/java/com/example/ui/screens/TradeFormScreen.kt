@@ -1,10 +1,10 @@
 package com.example.ui.screens
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,8 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
@@ -40,6 +39,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,23 +58,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.ObservationFieldDef
 import com.example.model.ObservationSection
-import com.example.model.ObservationValueType
-import com.example.model.OrderFlowFieldCatalog
-import com.example.model.OrderFlowInputValue
 import com.example.model.StarterPack
 import com.example.model.TradeCalculator
-import com.example.model.TradePhotoCategory
 import com.example.model.TradeSessionClassifier
-import com.example.model.TradingSession
-import com.example.ui.TradeFormState
+import com.example.ui.TradeViewModel
 import com.example.ui.components.AddCustomFieldDialog
 import com.example.ui.components.ChartDocumentationSectionContent
 import com.example.ui.components.CollapsibleTradeSectionCard
+import com.example.ui.components.LocalTextFlushRegistry
 import com.example.ui.components.OrderFlowSectionContent
 import com.example.ui.components.RenameCustomFieldDialog
+import com.example.ui.components.TextFlushRegistry
 import com.example.ui.components.TradeExecutionSectionContent
 import com.example.ui.components.TradeIdentificationSectionContent
 import com.example.ui.components.TradePsychologySectionContent
@@ -90,44 +88,26 @@ private enum class ActiveDateTimeTarget {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TradeFormScreen(
-  state: TradeFormState,
+  tradeViewModel: TradeViewModel,
   customFieldDefs: List<ObservationFieldDef>,
   hiddenFieldDefs: List<ObservationFieldDef>,
   addedStarterPacks: Set<StarterPack>,
-  onUpdate: ((TradeFormState) -> TradeFormState) -> Unit,
-  onUpdateEntryTime: (Long?) -> Unit,
-  onSelectSessionManual: (TradingSession?) -> Unit,
-  onSetInKillZoneManual: (Boolean) -> Unit,
-  onResetSessionToAuto: () -> Unit,
-  onToggleMistake: (String) -> Unit,
-  onAddCustomMistake: (String) -> Unit,
-  onUpdateOrderFlowText: (String, String) -> Unit,
-  onUpdateOrderFlowBool: (String, Boolean?) -> Unit,
-  onAddCustomField: (ObservationSection, String, ObservationValueType, List<String>) -> Unit,
-  onAddStarterPack: (StarterPack) -> Unit,
-  onMoveCustomField: (ObservationSection, String, Boolean) -> Unit,
-  onRenameCustomField: (String, String) -> Unit,
-  onHideCustomField: (String) -> Unit,
-  onRestoreHiddenField: (String) -> Unit,
-  onAddTradePhotos: (TradePhotoCategory, List<Uri>) -> Unit,
-  onReplaceTradePhoto: (String, Uri) -> Unit,
-  onDeleteTradePhoto: (String) -> Unit,
-  onUpdateTradePhotoDescription: (String, String) -> Unit,
-  onUpdateTradePhotoTakenTime: (String, Long) -> Unit,
   onShowMessage: (Int) -> Unit,
   onExternalAppFlowStarting: () -> Unit,
   onCancelExternalAppFlow: () -> Unit,
-  onPersistDraftImmediately: () -> Unit,
-  onDiscardDraft: () -> Unit,
   onBackClick: () -> Unit,
-  onSaveClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val flushRegistry = remember { TextFlushRegistry() }
+  val headerState by tradeViewModel.formHeaderState.collectAsStateWithLifecycle()
+  val formGeneration by tradeViewModel.formGeneration.collectAsStateWithLifecycle()
+
   val lifecycleOwner = LocalLifecycleOwner.current
-  DisposableEffect(lifecycleOwner) {
+  DisposableEffect(lifecycleOwner, flushRegistry) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_STOP) {
-        onPersistDraftImmediately()
+        flushRegistry.flushAll()
+        tradeViewModel.persistDraftImmediately()
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
@@ -137,7 +117,8 @@ fun TradeFormScreen(
   }
 
   val handleBack = {
-    onPersistDraftImmediately()
+    flushRegistry.flushAll()
+    tradeViewModel.persistDraftImmediately()
     onBackClick()
   }
   BackHandler(onBack = handleBack)
@@ -153,16 +134,18 @@ fun TradeFormScreen(
   var renamingFieldId by rememberSaveable { mutableStateOf<String?>(null) }
 
   var showTradeDatePicker by rememberSaveable { mutableStateOf(false) }
+  var tradeDatePickerInitialMillis by rememberSaveable { mutableLongStateOf(0L) }
   var dateTimeTarget by rememberSaveable { mutableStateOf(ActiveDateTimeTarget.NONE) }
+  var dateTimePickerInitialMillis by rememberSaveable { mutableLongStateOf(0L) }
   var editingPhotoId by rememberSaveable { mutableStateOf<String?>(null) }
 
-  LaunchedEffect(state.showInstrumentError) {
-    if (state.showInstrumentError) {
+  LaunchedEffect(headerState.showInstrumentError) {
+    if (headerState.showInstrumentError) {
       idExpanded = true
     }
   }
 
-  if (!state.isLoaded) {
+  if (!headerState.isLoaded) {
     Box(
       modifier = modifier.fillMaxSize(),
       contentAlignment = Alignment.Center,
@@ -172,320 +155,388 @@ fun TradeFormScreen(
     return
   }
 
-  val metrics = remember(
-    state.direction,
-    state.entryPriceText,
-    state.exitPriceText,
-    state.stopLossText,
-    state.takeProfitText,
-    state.sizeText,
-    state.pointValueText,
-    state.feesText,
-    state.accountSizeText,
-    state.entryTimeMillis,
-    state.exitTimeMillis,
-    state.pnlIsManual,
-    state.manualGrossPnlText,
-  ) {
-    state.computeMetrics()
-  }
-
-  val idSummary = buildList {
-    if (state.instrument.isNotBlank()) add(state.instrument.trim())
-    add(stringResource(state.direction.labelRes))
-    add(stringResource(state.status.labelRes))
-  }.joinToString(" · ")
-
-  val execSummary = "${stringResource(R.string.trade_metric_net_pnl)}: " +
-    TradeCalculator.formatAmount(metrics.netPnl, signed = true) +
-    " · " +
-    TradeCalculator.formatR(metrics.realisedR, signed = true)
-
-  val checkedCount = listOf(
-    state.planConfirmed,
-    state.marketPrepDone,
-    state.setupValid,
-    state.sizingDiscipline,
-    state.slAdherence,
-    state.ruleViolation,
-    state.fomo,
-    state.revengeTrading,
-    state.overtrading,
-  ).count { it }
-  val psychSummary = if (checkedCount > 0 || state.confidence != null || state.patience != null) {
-    stringResource(
-      R.string.trade_section_psych_summary,
-      state.confidence?.let { "$it/10" } ?: TradeCalculator.MISSING_DISPLAY,
-      state.patience?.let { "$it/10" } ?: TradeCalculator.MISSING_DISPLAY,
-      checkedCount,
-    )
-  } else {
-    null
-  }
-
-  val reviewSummary = if (state.mistakes.isNotEmpty()) {
-    state.mistakes.joinToString(", ")
-  } else {
-    null
-  }
-
-  val orderFlowFilledCount = remember(state.orderFlowValues, customFieldDefs) {
-    val builtInCount = OrderFlowFieldCatalog.builtInFields.count { field ->
-      !(state.orderFlowValues[field.key] ?: OrderFlowInputValue()).isEmptyFor(field.valueType)
-    }
-    val customCount = customFieldDefs.count { def ->
-      !(state.orderFlowValues[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType)
-    }
-    builtInCount + customCount
-  }
-  val orderFlowSummary = if (orderFlowFilledCount > 0) {
-    pluralStringResource(R.plurals.order_flow_filled_count, orderFlowFilledCount, orderFlowFilledCount)
-  } else {
-    null
-  }
-
-  val chartDocsSummary = if (state.photos.isNotEmpty()) {
-    pluralStringResource(R.plurals.trade_photos_summary_count, state.photos.size, state.photos.size)
-  } else {
-    null
-  }
-
-  Column(
-    modifier = modifier
-      .fillMaxSize()
-      .imePadding()
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal = 20.dp, vertical = 16.dp)
-      .testTag("trade_form_screen"),
-    horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .widthIn(max = 600.dp),
+  CompositionLocalProvider(LocalTextFlushRegistry provides flushRegistry) {
+    LazyColumn(
+      modifier = modifier
+        .fillMaxSize()
+        .imePadding()
+        .testTag("trade_form_screen"),
+      contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Row(
-          modifier = Modifier.weight(1f),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          IconButton(
-            onClick = handleBack,
-            modifier = Modifier.testTag("trade_form_back_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-              contentDescription = stringResource(R.string.action_back),
-            )
-          }
-          Column {
-            Text(
-              text = stringResource(
-                if (state.editingTradeId != null) {
-                  R.string.trade_form_edit_title
-                } else {
-                  R.string.trade_form_new_title
-                },
-              ),
-              style = MaterialTheme.typography.titleLarge,
-              color = MaterialTheme.colorScheme.onBackground,
-            )
-            if (state.isDraftSaved) {
-              Text(
-                text = stringResource(R.string.trade_draft_saved_indicator),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-        }
-
-        Button(
-          onClick = onSaveClick,
-          enabled = !state.isSaving,
-          modifier = Modifier.testTag("save_trade_button"),
-        ) {
-          if (state.isSaving) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(16.dp),
-              strokeWidth = 2.dp,
-              color = MaterialTheme.colorScheme.onPrimary,
-            )
-          } else {
-            Icon(
-              imageVector = Icons.Outlined.Check,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(text = stringResource(R.string.new_entry_save))
-          }
-        }
-      }
-
-      if (state.restoredFromDraft) {
-        Surface(
-          modifier = Modifier.fillMaxWidth(),
-          color = MaterialTheme.colorScheme.secondaryContainer,
-          shape = MaterialTheme.shapes.small,
-        ) {
+      item(key = "header", contentType = "trade_header") {
+        Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
           Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text(
-              text = stringResource(R.string.trade_draft_restored_notice),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSecondaryContainer,
+            Row(
               modifier = Modifier.weight(1f),
-            )
-            TextButton(
-              onClick = onDiscardDraft,
-              modifier = Modifier.testTag("trade_form_discard_draft_button"),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              Text(
-                text = stringResource(
-                  if (state.editingTradeId != null) {
-                    R.string.trade_action_reset_saved
-                  } else {
-                    R.string.trade_action_clear_draft
-                  },
-                ),
-              )
+              IconButton(
+                onClick = handleBack,
+                modifier = Modifier.testTag("trade_form_back_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                  contentDescription = stringResource(R.string.action_back),
+                )
+              }
+              Column {
+                Text(
+                  text = stringResource(
+                    if (headerState.editingTradeId != null) {
+                      R.string.trade_form_edit_title
+                    } else {
+                      R.string.trade_form_new_title
+                    },
+                  ),
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onBackground,
+                )
+                if (headerState.isDraftSaved) {
+                  Text(
+                    text = stringResource(R.string.trade_draft_saved_indicator),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+
+            Button(
+              onClick = {
+                flushRegistry.flushAll()
+                tradeViewModel.saveTrade(onSaved = onBackClick)
+              },
+              enabled = !headerState.isSaving,
+              modifier = Modifier.testTag("save_trade_button"),
+            ) {
+              if (headerState.isSaving) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(16.dp),
+                  strokeWidth = 2.dp,
+                  color = MaterialTheme.colorScheme.onPrimary,
+                )
+              } else {
+                Icon(
+                  imageVector = Icons.Outlined.Check,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.new_entry_save))
+              }
             }
           }
         }
       }
 
-      CollapsibleTradeSectionCard(
-        stepNumber = 1,
-        title = stringResource(R.string.trade_section_identification),
-        summary = idSummary,
-        expanded = idExpanded,
-        onToggleExpanded = { idExpanded = !idExpanded },
-        headerTestTag = "trade_section_1_header",
-      ) {
-        TradeIdentificationSectionContent(
-          state = state,
-          onOpenTradeDatePicker = { showTradeDatePicker = true },
-          onUpdate = onUpdate,
-          onSelectSessionManual = onSelectSessionManual,
-          onSetInKillZoneManual = onSetInKillZoneManual,
-          onResetSessionToAuto = onResetSessionToAuto,
-        )
+      if (headerState.restoredFromDraft) {
+        item(key = "draft_banner", contentType = "trade_draft_banner") {
+          Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+            Surface(
+              modifier = Modifier.fillMaxWidth(),
+              color = MaterialTheme.colorScheme.secondaryContainer,
+              shape = MaterialTheme.shapes.small,
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(
+                  text = stringResource(R.string.trade_draft_restored_notice),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                  modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                  onClick = { tradeViewModel.discardActiveDraft() },
+                  modifier = Modifier.testTag("trade_form_discard_draft_button"),
+                ) {
+                  Text(
+                    text = stringResource(
+                      if (headerState.editingTradeId != null) {
+                        R.string.trade_action_reset_saved
+                      } else {
+                        R.string.trade_action_clear_draft
+                      },
+                    ),
+                  )
+                }
+              }
+            }
+          }
+        }
       }
 
-      CollapsibleTradeSectionCard(
-        stepNumber = 2,
-        title = stringResource(R.string.trade_section_execution),
-        summary = execSummary,
-        expanded = execExpanded,
-        onToggleExpanded = { execExpanded = !execExpanded },
-        headerTestTag = "trade_section_2_header",
-      ) {
-        TradeExecutionSectionContent(
-          state = state,
-          metrics = metrics,
-          onUpdate = onUpdate,
-          onPickEntryTime = { dateTimeTarget = ActiveDateTimeTarget.ENTRY },
-          onClearEntryTime = { onUpdateEntryTime(null) },
-          onPickExitTime = { dateTimeTarget = ActiveDateTimeTarget.EXIT },
-          onClearExitTime = { onUpdate { it.copy(exitTimeMillis = null) } },
-        )
+      item(key = "section_1", contentType = "trade_section_1") {
+        val idState by tradeViewModel.idSectionState.collectAsStateWithLifecycle()
+        val idSummary = buildList {
+          if (idState.instrument.isNotBlank()) add(idState.instrument.trim())
+          add(stringResource(idState.direction.labelRes))
+          add(stringResource(idState.status.labelRes))
+        }.joinToString(" · ")
+
+        Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+          CollapsibleTradeSectionCard(
+            stepNumber = 1,
+            title = stringResource(R.string.trade_section_identification),
+            summary = idSummary,
+            expanded = idExpanded,
+            onToggleExpanded = { idExpanded = !idExpanded },
+            headerTestTag = "trade_section_1_header",
+          ) {
+            TradeIdentificationSectionContent(
+              state = idState,
+              formResetKey = formGeneration,
+              onOpenTradeDatePicker = {
+                flushRegistry.flushAll()
+                tradeDatePickerInitialMillis = idState.tradeDateMillis
+                showTradeDatePicker = true
+              },
+              onUpdate = tradeViewModel::updateForm,
+              onSelectSessionManual = tradeViewModel::selectSessionManual,
+              onSetInKillZoneManual = tradeViewModel::setInKillZoneManual,
+              onResetSessionToAuto = tradeViewModel::resetSessionToAuto,
+            )
+          }
+        }
       }
 
-      CollapsibleTradeSectionCard(
-        stepNumber = 3,
-        title = stringResource(R.string.trade_section_psychology),
-        summary = psychSummary,
-        expanded = psychExpanded,
-        onToggleExpanded = { psychExpanded = !psychExpanded },
-        headerTestTag = "trade_section_3_header",
-      ) {
-        TradePsychologySectionContent(
-          state = state,
-          onUpdate = onUpdate,
-        )
+      item(key = "section_2", contentType = "trade_section_2") {
+        val execState by tradeViewModel.execSectionState.collectAsStateWithLifecycle()
+        val metrics by tradeViewModel.computedMetrics.collectAsStateWithLifecycle()
+        val execSummary = "${stringResource(R.string.trade_metric_net_pnl)}: " +
+          TradeCalculator.formatAmount(metrics.netPnl, signed = true) +
+          " · " +
+          TradeCalculator.formatR(metrics.realisedR, signed = true)
+
+        Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+          CollapsibleTradeSectionCard(
+            stepNumber = 2,
+            title = stringResource(R.string.trade_section_execution),
+            summary = execSummary,
+            expanded = execExpanded,
+            onToggleExpanded = { execExpanded = !execExpanded },
+            headerTestTag = "trade_section_2_header",
+          ) {
+            TradeExecutionSectionContent(
+              state = execState,
+              metrics = metrics,
+              formResetKey = formGeneration,
+              onUpdate = tradeViewModel::updateForm,
+              onPickEntryTime = {
+                flushRegistry.flushAll()
+                dateTimePickerInitialMillis = execState.entryTimeMillis
+                  ?: defaultTimestampOnTradeDate(execState.tradeDateMillis)
+                dateTimeTarget = ActiveDateTimeTarget.ENTRY
+              },
+              onClearEntryTime = { tradeViewModel.updateEntryTime(null) },
+              onPickExitTime = {
+                flushRegistry.flushAll()
+                dateTimePickerInitialMillis = execState.exitTimeMillis
+                  ?: execState.entryTimeMillis
+                  ?: defaultTimestampOnTradeDate(execState.tradeDateMillis)
+                dateTimeTarget = ActiveDateTimeTarget.EXIT
+              },
+              onClearExitTime = { tradeViewModel.updateExitTime(null) },
+            )
+          }
+        }
       }
 
-      CollapsibleTradeSectionCard(
-        stepNumber = 4,
-        title = stringResource(R.string.trade_section_review),
-        summary = reviewSummary,
-        expanded = reviewExpanded,
-        onToggleExpanded = { reviewExpanded = !reviewExpanded },
-        headerTestTag = "trade_section_4_header",
-      ) {
-        TradeReviewSectionContent(
-          state = state,
-          onToggleMistake = onToggleMistake,
-          onAddCustomMistake = onAddCustomMistake,
-          onUpdate = onUpdate,
-        )
+      item(key = "section_3", contentType = "trade_section_3") {
+        val psychState by tradeViewModel.psychSectionState.collectAsStateWithLifecycle()
+        val checkedCount = remember(psychState) {
+          listOf(
+            psychState.planConfirmed,
+            psychState.marketPrepDone,
+            psychState.setupValid,
+            psychState.sizingDiscipline,
+            psychState.slAdherence,
+            psychState.ruleViolation,
+            psychState.fomo,
+            psychState.revengeTrading,
+            psychState.overtrading,
+          ).count { it }
+        }
+        val psychSummary = if (checkedCount > 0 || psychState.confidence != null || psychState.patience != null) {
+          stringResource(
+            R.string.trade_section_psych_summary,
+            psychState.confidence?.let { "$it/10" } ?: TradeCalculator.MISSING_DISPLAY,
+            psychState.patience?.let { "$it/10" } ?: TradeCalculator.MISSING_DISPLAY,
+            checkedCount,
+          )
+        } else {
+          null
+        }
+
+        Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+          CollapsibleTradeSectionCard(
+            stepNumber = 3,
+            title = stringResource(R.string.trade_section_psychology),
+            summary = psychSummary,
+            expanded = psychExpanded,
+            onToggleExpanded = { psychExpanded = !psychExpanded },
+            headerTestTag = "trade_section_3_header",
+          ) {
+            TradePsychologySectionContent(
+              state = psychState,
+              formResetKey = formGeneration,
+              onUpdate = tradeViewModel::updateForm,
+            )
+          }
+        }
       }
 
-      CollapsibleTradeSectionCard(
-        stepNumber = 5,
-        title = stringResource(R.string.trade_section_order_flow),
-        summary = orderFlowSummary,
-        expanded = orderFlowExpanded,
-        onToggleExpanded = { orderFlowExpanded = !orderFlowExpanded },
-        headerTestTag = "trade_section_5_header",
-      ) {
-        OrderFlowSectionContent(
-          valuesByKey = state.orderFlowValues,
-          customFieldDefs = customFieldDefs,
-          onFieldTextChange = onUpdateOrderFlowText,
-          onFieldBoolChange = onUpdateOrderFlowBool,
-          onOpenAddFieldDialog = { section -> addCustomFieldSectionName = section.name },
-          onMoveCustomField = onMoveCustomField,
-          onRenameCustomField = { def -> renamingFieldId = def.id },
-          onHideCustomField = onHideCustomField,
-        )
+      item(key = "section_4", contentType = "trade_section_4") {
+        val reviewState by tradeViewModel.reviewSectionState.collectAsStateWithLifecycle()
+        val reviewSummary = if (reviewState.mistakes.isNotEmpty()) {
+          reviewState.mistakes.joinToString(", ")
+        } else {
+          null
+        }
+
+        Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+          CollapsibleTradeSectionCard(
+            stepNumber = 4,
+            title = stringResource(R.string.trade_section_review),
+            summary = reviewSummary,
+            expanded = reviewExpanded,
+            onToggleExpanded = { reviewExpanded = !reviewExpanded },
+            headerTestTag = "trade_section_4_header",
+          ) {
+            TradeReviewSectionContent(
+              state = reviewState,
+              formResetKey = formGeneration,
+              onToggleMistake = tradeViewModel::toggleMistake,
+              onAddCustomMistake = tradeViewModel::addCustomMistake,
+              onUpdate = tradeViewModel::updateForm,
+            )
+          }
+        }
       }
 
-      CollapsibleTradeSectionCard(
-        stepNumber = 6,
-        title = stringResource(R.string.trade_section_chart_documentation),
-        summary = chartDocsSummary,
-        expanded = chartDocsExpanded,
-        onToggleExpanded = { chartDocsExpanded = !chartDocsExpanded },
-        headerTestTag = "trade_section_6_header",
-      ) {
-        ChartDocumentationSectionContent(
-          photos = state.photos,
-          isProcessingPhoto = state.isProcessingPhoto,
-          onAddPhotos = onAddTradePhotos,
-          onReplacePhoto = onReplaceTradePhoto,
-          onDeletePhoto = onDeleteTradePhoto,
-          onUpdateDescription = onUpdateTradePhotoDescription,
-          onPickPhotoTime = { photo ->
-            editingPhotoId = photo.id
-            dateTimeTarget = ActiveDateTimeTarget.PHOTO_TIME
-          },
-          onShowMessage = onShowMessage,
-          onExternalAppFlowStarting = onExternalAppFlowStarting,
-          onCancelExternalAppFlow = onCancelExternalAppFlow,
-        )
+      item(key = "section_5", contentType = "trade_section_5") {
+        val orderFlowFilledCount by tradeViewModel.orderFlowFilledCountState.collectAsStateWithLifecycle()
+        val orderFlowSummary = if (orderFlowFilledCount > 0) {
+          pluralStringResource(R.plurals.order_flow_filled_count, orderFlowFilledCount, orderFlowFilledCount)
+        } else {
+          null
+        }
+
+        Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+          CollapsibleTradeSectionCard(
+            stepNumber = 5,
+            title = stringResource(R.string.trade_section_order_flow),
+            summary = orderFlowSummary,
+            expanded = orderFlowExpanded,
+            onToggleExpanded = { orderFlowExpanded = !orderFlowExpanded },
+            headerTestTag = "trade_section_5_header",
+          ) {
+            val orderFlowState by tradeViewModel.orderFlowSectionState.collectAsStateWithLifecycle()
+            val cvdSeries by tradeViewModel.cvdSeriesState.collectAsStateWithLifecycle()
+            val ladderPrices by tradeViewModel.ladderPricesState.collectAsStateWithLifecycle()
+            val liquiditySummary by tradeViewModel.liquiditySummaryState.collectAsStateWithLifecycle()
+
+            OrderFlowSectionContent(
+              valuesByKey = orderFlowState.orderFlowValues,
+              customFieldDefs = customFieldDefs,
+              flowItems = orderFlowState.flowItems,
+              cvdSeries = cvdSeries,
+              liquiditySummary = liquiditySummary,
+              entryPrice = ladderPrices.entryPrice,
+              stopLoss = ladderPrices.stopLoss,
+              takeProfit = ladderPrices.takeProfit,
+              tradeDateMillis = orderFlowState.tradeDateMillis,
+              entryTimeMillis = orderFlowState.entryTimeMillis,
+              isCvdEntryOverridden = orderFlowState.isCvdEntryOverridden,
+              isCvdExitOverridden = orderFlowState.isCvdExitOverridden,
+              isCvdDirectionOverridden = orderFlowState.isCvdDirectionOverridden,
+              formResetKey = formGeneration,
+              onFieldTextChange = tradeViewModel::updateOrderFlowText,
+              onFieldBoolChange = tradeViewModel::updateOrderFlowBool,
+              onOpenAddFieldDialog = { section -> addCustomFieldSectionName = section.name },
+              onMoveCustomField = tradeViewModel::moveCustomField,
+              onRenameCustomField = { def -> renamingFieldId = def.id },
+              onHideCustomField = tradeViewModel::hideCustomField,
+              onSaveFootprintCandle = tradeViewModel::saveFootprintCandle,
+              onDeleteFootprintCandle = tradeViewModel::deleteFootprintCandle,
+              onCandleLimitReached = { onShowMessage(R.string.of_fp_candle_limit_reached) },
+              onResetCvdEntryAuto = tradeViewModel::resetCvdEntryToAuto,
+              onResetCvdExitAuto = tradeViewModel::resetCvdExitToAuto,
+              onResetCvdDirectionAuto = tradeViewModel::resetCvdDirectionToAuto,
+              onSaveCvdPoint = tradeViewModel::saveCvdPoint,
+              onDeleteCvdPoint = tradeViewModel::deleteCvdPoint,
+              onSaveLiquidityLevel = tradeViewModel::saveLiquidityLevel,
+              onDeleteLiquidityLevel = tradeViewModel::deleteLiquidityLevel,
+              onLiquidityLimitReached = { onShowMessage(R.string.of_liq_limit_reached) },
+            )
+          }
+        }
       }
 
-      Spacer(modifier = Modifier.height(20.dp))
+      item(key = "section_6", contentType = "trade_section_6") {
+        val chartDocsState by tradeViewModel.chartDocsSectionState.collectAsStateWithLifecycle()
+        val chartDocsSummary = if (chartDocsState.photos.isNotEmpty()) {
+          pluralStringResource(
+            R.plurals.trade_photos_summary_count,
+            chartDocsState.photos.size,
+            chartDocsState.photos.size,
+          )
+        } else {
+          null
+        }
+
+        Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+          CollapsibleTradeSectionCard(
+            stepNumber = 6,
+            title = stringResource(R.string.trade_section_chart_documentation),
+            summary = chartDocsSummary,
+            expanded = chartDocsExpanded,
+            onToggleExpanded = { chartDocsExpanded = !chartDocsExpanded },
+            headerTestTag = "trade_section_6_header",
+          ) {
+            ChartDocumentationSectionContent(
+              photos = chartDocsState.photos,
+              isProcessingPhoto = chartDocsState.isProcessingPhoto,
+              formResetKey = formGeneration,
+              onAddPhotos = tradeViewModel::addTradePhotos,
+              onReplacePhoto = tradeViewModel::replaceTradePhoto,
+              onDeletePhoto = tradeViewModel::deleteTradePhoto,
+              onUpdateDescription = tradeViewModel::updateTradePhotoDescription,
+              onPickPhotoTime = { photo ->
+                flushRegistry.flushAll()
+                editingPhotoId = photo.id
+                dateTimePickerInitialMillis = photo.takenTimeMillis
+                dateTimeTarget = ActiveDateTimeTarget.PHOTO_TIME
+              },
+              onShowMessage = onShowMessage,
+              onExternalAppFlowStarting = onExternalAppFlowStarting,
+              onCancelExternalAppFlow = onCancelExternalAppFlow,
+            )
+          }
+        }
+      }
+
+      item(key = "bottom_spacer", contentType = "trade_spacer") {
+        Spacer(modifier = Modifier.height(20.dp))
+      }
     }
   }
 
   if (showTradeDatePicker) {
     val pickerState = rememberDatePickerState(
       initialSelectedDateMillis = TradeSessionClassifier.karachiMillisToUtcPickerMillis(
-        state.tradeDateMillis,
+        tradeDatePickerInitialMillis,
       ),
     )
     DatePickerDialog(
@@ -496,7 +547,7 @@ fun TradeFormScreen(
             showTradeDatePicker = false
             pickerState.selectedDateMillis?.let { utcMillis ->
               val karachiStart = TradeSessionClassifier.utcPickerMillisToKarachiStartOfDay(utcMillis)
-              onUpdate { it.copy(tradeDateMillis = karachiStart) }
+              tradeViewModel.updateForm { it.copy(tradeDateMillis = karachiStart) }
             }
           },
         ) {
@@ -516,40 +567,35 @@ fun TradeFormScreen(
   if (dateTimeTarget != ActiveDateTimeTarget.NONE) {
     when (dateTimeTarget) {
       ActiveDateTimeTarget.ENTRY -> {
-        val initialMillis = state.entryTimeMillis ?: defaultTimestampOnTradeDate(state.tradeDateMillis)
         KarachiDateTimePickerDialog(
           title = stringResource(R.string.trade_pick_entry_time_title),
-          initialMillis = initialMillis,
+          initialMillis = dateTimePickerInitialMillis,
           onDismiss = { dateTimeTarget = ActiveDateTimeTarget.NONE },
           onConfirm = { chosenMillis ->
             dateTimeTarget = ActiveDateTimeTarget.NONE
-            onUpdateEntryTime(chosenMillis)
+            tradeViewModel.updateEntryTime(chosenMillis)
           },
         )
       }
       ActiveDateTimeTarget.EXIT -> {
-        val initialMillis = state.exitTimeMillis
-          ?: state.entryTimeMillis
-          ?: defaultTimestampOnTradeDate(state.tradeDateMillis)
         KarachiDateTimePickerDialog(
           title = stringResource(R.string.trade_pick_exit_time_title),
-          initialMillis = initialMillis,
+          initialMillis = dateTimePickerInitialMillis,
           onDismiss = { dateTimeTarget = ActiveDateTimeTarget.NONE },
           onConfirm = { chosenMillis ->
             dateTimeTarget = ActiveDateTimeTarget.NONE
-            onUpdate { it.copy(exitTimeMillis = chosenMillis) }
+            tradeViewModel.updateExitTime(chosenMillis)
           },
         )
       }
       ActiveDateTimeTarget.PHOTO_TIME -> {
-        val targetPhoto = editingPhotoId?.let { id -> state.photos.firstOrNull { it.id == id } }
-        if (targetPhoto == null) {
+        val targetPhotoId = editingPhotoId
+        if (targetPhotoId == null) {
           dateTimeTarget = ActiveDateTimeTarget.NONE
-          editingPhotoId = null
         } else {
           KarachiDateTimePickerDialog(
             title = stringResource(R.string.trade_pick_photo_time_title),
-            initialMillis = targetPhoto.takenTimeMillis,
+            initialMillis = dateTimePickerInitialMillis,
             onDismiss = {
               dateTimeTarget = ActiveDateTimeTarget.NONE
               editingPhotoId = null
@@ -557,7 +603,7 @@ fun TradeFormScreen(
             onConfirm = { chosenMillis ->
               dateTimeTarget = ActiveDateTimeTarget.NONE
               editingPhotoId = null
-              onUpdateTradePhotoTakenTime(targetPhoto.id, chosenMillis)
+              tradeViewModel.updateTradePhotoTakenTime(targetPhotoId, chosenMillis)
             },
           )
         }
@@ -575,10 +621,10 @@ fun TradeFormScreen(
       hasBookmapPack = StarterPack.BOOKMAP in addedStarterPacks,
       onDismiss = { addCustomFieldSectionName = null },
       onCreateField = { label, valueType, choices ->
-        onAddCustomField(addFieldSection, label, valueType, choices)
+        tradeViewModel.addCustomField(addFieldSection, label, valueType, choices)
       },
-      onAddStarterPack = onAddStarterPack,
-      onRestoreHiddenField = onRestoreHiddenField,
+      onAddStarterPack = tradeViewModel::addStarterPack,
+      onRestoreHiddenField = tradeViewModel::restoreHiddenField,
     )
   }
 
@@ -589,7 +635,7 @@ fun TradeFormScreen(
     RenameCustomFieldDialog(
       fieldDef = renamingFieldDef,
       onDismiss = { renamingFieldId = null },
-      onConfirmRename = { newLabel -> onRenameCustomField(renamingFieldDef.id, newLabel) },
+      onConfirmRename = { newLabel -> tradeViewModel.renameCustomField(renamingFieldDef.id, newLabel) },
     )
   }
 }

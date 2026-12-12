@@ -1,11 +1,13 @@
 package com.example.model
 
+import androidx.compose.runtime.Immutable
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
+@Immutable
 data class TradeCalculationInput(
   val direction: TradeDirection,
   val entryPrice: BigDecimal?,
@@ -22,15 +24,16 @@ data class TradeCalculationInput(
   val manualGrossPnl: BigDecimal?,
 )
 
+@Immutable
 data class TradeComputedMetrics(
-  val durationMillis: Long?,
-  val initialRisk: BigDecimal?,
-  val plannedRr: BigDecimal?,
-  val grossPnl: BigDecimal?,
-  val netPnl: BigDecimal?,
-  val realisedR: BigDecimal?,
-  val returnPct: BigDecimal?,
-  val outcome: TradeOutcome?,
+  val durationMillis: Long? = null,
+  val initialRisk: BigDecimal? = null,
+  val plannedRr: BigDecimal? = null,
+  val grossPnl: BigDecimal? = null,
+  val netPnl: BigDecimal? = null,
+  val realisedR: BigDecimal? = null,
+  val returnPct: BigDecimal? = null,
+  val outcome: TradeOutcome? = null,
 )
 
 object TradeCalculator {

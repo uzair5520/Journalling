@@ -1,20 +1,32 @@
 package com.example.ui
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.TradeRepository
 import com.example.data.local.PhotoStorageManager
 import com.example.model.AssetClass
+import com.example.model.CvdPointData
+import com.example.model.CvdSeriesCalculator
+import com.example.model.FootprintCandleCodec
+import com.example.model.FootprintCandleData
 import com.example.model.KARACHI_ZONE_ID
+import com.example.model.LiquidityLevelData
+import com.example.model.LiquiditySummary
+import com.example.model.LiquiditySummaryCalculator
+import com.example.model.MAX_FOOTPRINT_CANDLES_PER_TRADE
+import com.example.model.MAX_LIQUIDITY_LEVELS_PER_TRADE
 import com.example.model.MAX_TRADE_PHOTOS_PER_CATEGORY
 import com.example.model.MAX_TRADE_PHOTOS_PER_TRADE
 import com.example.model.ObservationFieldDef
 import com.example.model.ObservationSection
 import com.example.model.ObservationSource
 import com.example.model.ObservationValueType
+import com.example.model.OrderFlowFieldCatalog
 import com.example.model.OrderFlowInputValue
+import com.example.model.OrderFlowNumberParser
 import com.example.model.SessionRule
 import com.example.model.StarterPack
 import com.example.model.Trade
@@ -22,6 +34,9 @@ import com.example.model.TradeCalculationInput
 import com.example.model.TradeCalculator
 import com.example.model.TradeComputedMetrics
 import com.example.model.TradeDirection
+import com.example.model.TradeFlowItem
+import com.example.model.TradeFlowItemType
+import com.example.model.TradeFlowSource
 import com.example.model.TradeObservation
 import com.example.model.TradePhoto
 import com.example.model.TradePhotoCategory
@@ -42,6 +57,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -62,6 +80,8 @@ sealed interface TradeFeedback {
   data object TradePhotoLimitCategory : TradeFeedback
   data object TradePhotoLimitTotal : TradeFeedback
   data object TradePhotoSaveError : TradeFeedback
+  data object FootprintCandleLimitReached : TradeFeedback
+  data object LiquidityLevelLimitReached : TradeFeedback
 }
 
 data class OrderFlowDraftValue(
@@ -78,6 +98,16 @@ data class TradePhotoDraftDto(
   val description: String? = null,
   val takenTimeMillis: Long,
   val filePath: String,
+  val updatedAt: Long,
+)
+
+data class TradeFlowItemDraftDto(
+  val id: String,
+  val tradeId: String = "",
+  val itemType: String,
+  val sortOrder: Int = 0,
+  val dataJson: String = "{}",
+  val source: String = TradeFlowSource.USER.name,
   val updatedAt: Long,
 )
 
@@ -132,8 +162,13 @@ data class TradeDraftDto(
   val lessonsNextAction: String = "",
   val orderFlowValues: Map<String, OrderFlowDraftValue> = emptyMap(),
   val photos: List<TradePhotoDraftDto> = emptyList(),
+  val flowItems: List<TradeFlowItemDraftDto> = emptyList(),
+  val isCvdEntryOverridden: Boolean = false,
+  val isCvdExitOverridden: Boolean = false,
+  val isCvdDirectionOverridden: Boolean = false,
 )
 
+@Immutable
 data class TradeFormState(
   val isLoaded: Boolean = false,
   val editingTradeId: String? = null,
@@ -192,6 +227,10 @@ data class TradeFormState(
   val lessonsNextAction: String = "",
   val orderFlowValues: Map<String, OrderFlowInputValue> = emptyMap(),
   val photos: List<TradePhoto> = emptyList(),
+  val flowItems: List<TradeFlowItem> = emptyList(),
+  val isCvdEntryOverridden: Boolean = false,
+  val isCvdExitOverridden: Boolean = false,
+  val isCvdDirectionOverridden: Boolean = false,
 ) {
   fun computeMetrics(): TradeComputedMetrics = TradeCalculator.compute(
     TradeCalculationInput(
@@ -209,6 +248,91 @@ data class TradeFormState(
       pnlIsManual = pnlIsManual,
       manualGrossPnl = TradeCalculator.parseDecimal(manualGrossPnlText),
     ),
+  )
+
+  fun toHeaderState(): TradeFormHeaderState = TradeFormHeaderState(
+    isLoaded = isLoaded,
+    editingTradeId = editingTradeId,
+    restoredFromDraft = restoredFromDraft,
+    isDraftSaved = isDraftSaved,
+    isSaving = isSaving,
+    showInstrumentError = showInstrumentError,
+  )
+
+  fun toIdSectionState(): TradeIdSectionState = TradeIdSectionState(
+    tradeDateMillis = tradeDateMillis,
+    instrument = instrument,
+    showInstrumentError = showInstrumentError,
+    direction = direction,
+    assetClass = assetClass,
+    status = status,
+    broker = broker,
+    account = account,
+    strategy = strategy,
+    setup = setup,
+    tradeCode = tradeCode,
+    session = session,
+    inKillZone = inKillZone,
+    isSessionOverridden = isSessionOverridden,
+  )
+
+  fun toExecSectionState(): TradeExecSectionState = TradeExecSectionState(
+    tradeDateMillis = tradeDateMillis,
+    direction = direction,
+    entryPriceText = entryPriceText,
+    exitPriceText = exitPriceText,
+    stopLossText = stopLossText,
+    takeProfitText = takeProfitText,
+    sizeText = sizeText,
+    pointValueText = pointValueText,
+    entryTimeMillis = entryTimeMillis,
+    exitTimeMillis = exitTimeMillis,
+    feesText = feesText,
+    slippageText = slippageText,
+    accountSizeText = accountSizeText,
+    pnlIsManual = pnlIsManual,
+    manualGrossPnlText = manualGrossPnlText,
+  )
+
+  fun toPsychSectionState(): TradePsychSectionState = TradePsychSectionState(
+    preTradeEmotion = preTradeEmotion,
+    confidence = confidence,
+    patience = patience,
+    planConfirmed = planConfirmed,
+    marketPrepDone = marketPrepDone,
+    setupValid = setupValid,
+    sizingDiscipline = sizingDiscipline,
+    slAdherence = slAdherence,
+    ruleViolation = ruleViolation,
+    fomo = fomo,
+    revengeTrading = revengeTrading,
+    overtrading = overtrading,
+    executionNotes = executionNotes,
+  )
+
+  fun toReviewSectionState(): TradeReviewSectionState = TradeReviewSectionState(
+    mistakes = mistakes,
+    mistakeImpactText = mistakeImpactText,
+    dailyRiskLimitStatus = dailyRiskLimitStatus,
+    postTradeEmotion = postTradeEmotion,
+    didWell = didWell,
+    mistakesRootCause = mistakesRootCause,
+    lessonsNextAction = lessonsNextAction,
+  )
+
+  fun toOrderFlowSectionState(): TradeOrderFlowSectionState = TradeOrderFlowSectionState(
+    orderFlowValues = orderFlowValues,
+    flowItems = flowItems,
+    tradeDateMillis = tradeDateMillis,
+    entryTimeMillis = entryTimeMillis,
+    isCvdEntryOverridden = isCvdEntryOverridden,
+    isCvdExitOverridden = isCvdExitOverridden,
+    isCvdDirectionOverridden = isCvdDirectionOverridden,
+  )
+
+  fun toChartDocsSectionState(): TradeChartDocsSectionState = TradeChartDocsSectionState(
+    photos = photos,
+    isProcessingPhoto = isProcessingPhoto,
   )
 
   fun toDraftDto(): TradeDraftDto = TradeDraftDto(
@@ -279,6 +403,20 @@ data class TradeFormState(
         updatedAt = photo.updatedAt,
       )
     },
+    flowItems = flowItems.filterNot { it.isDeleted }.map { item ->
+      TradeFlowItemDraftDto(
+        id = item.id,
+        tradeId = item.tradeId,
+        itemType = item.itemType.name,
+        sortOrder = item.sortOrder,
+        dataJson = item.dataJson,
+        source = item.source.name,
+        updatedAt = item.updatedAt,
+      )
+    },
+    isCvdEntryOverridden = isCvdEntryOverridden,
+    isCvdExitOverridden = isCvdExitOverridden,
+    isCvdDirectionOverridden = isCvdDirectionOverridden,
   )
 
   companion object {
@@ -305,9 +443,46 @@ data class TradeFormState(
       sessionsConfig: TradingSessionsConfig,
       observations: List<TradeObservation> = emptyList(),
       photos: List<TradePhoto> = emptyList(),
+      flowItems: List<TradeFlowItem> = emptyList(),
     ): TradeFormState {
       val auto = TradeSessionClassifier.classifyEpochMillis(trade.entryTimeMillis, sessionsConfig)
       val overridden = trade.session != auto.session || trade.inKillZone != auto.inKillZone
+      val activeFlowItems = flowItems.filterNot { it.isDeleted }
+      val initialOrderFlowMap = observations
+        .filterNot { it.isDeleted }
+        .associate { obs ->
+          val text = if (obs.valueNum != null) {
+            TradeCalculator.normalizeForStorage(obs.valueNum).orEmpty()
+          } else {
+            obs.valueText.orEmpty()
+          }
+          obs.fieldKey to OrderFlowInputValue(
+            textValue = text,
+            boolValue = obs.valueBool,
+            note = obs.note,
+            source = obs.source,
+          )
+        }
+      val series = CvdSeriesCalculator.buildSeries(
+        candles = TradeFlowItem.sortFootprintCandles(activeFlowItems),
+        manualPoints = TradeFlowItem.sortCvdPoints(activeFlowItems),
+      )
+      val savedEntry = OrderFlowNumberParser.parseDecimal(
+        initialOrderFlowMap[OrderFlowFieldCatalog.KEY_CVD_AT_ENTRY]?.textValue,
+      )
+      val savedExit = OrderFlowNumberParser.parseDecimal(
+        initialOrderFlowMap[OrderFlowFieldCatalog.KEY_CVD_AT_EXIT]?.textValue,
+      )
+      val savedDirection = initialOrderFlowMap[OrderFlowFieldCatalog.KEY_CVD_DIRECTION]?.textValue?.trim()
+      val autoEntry = CvdSeriesCalculator.findNearestValue(series, trade.entryTimeMillis)
+      val autoExit = CvdSeriesCalculator.findNearestValue(series, trade.exitTimeMillis)
+      val autoDirection = CvdSeriesCalculator.suggestDirection(savedEntry, savedExit, series)?.wireValue
+      val entryOverridden = savedEntry != null &&
+        (autoEntry == null || savedEntry.compareTo(autoEntry) != 0)
+      val exitOverridden = savedExit != null &&
+        (autoExit == null || savedExit.compareTo(autoExit) != 0)
+      val directionOverridden = !savedDirection.isNullOrEmpty() &&
+        !savedDirection.equals(autoDirection, ignoreCase = true)
       return TradeFormState(
         isLoaded = true,
         editingTradeId = trade.id,
@@ -362,22 +537,12 @@ data class TradeFormState(
         didWell = trade.didWell.orEmpty(),
         mistakesRootCause = trade.mistakesRootCause.orEmpty(),
         lessonsNextAction = trade.lessonsNextAction.orEmpty(),
-        orderFlowValues = observations
-          .filterNot { it.isDeleted }
-          .associate { obs ->
-            val text = if (obs.valueNum != null) {
-              TradeCalculator.normalizeForStorage(obs.valueNum).orEmpty()
-            } else {
-              obs.valueText.orEmpty()
-            }
-            obs.fieldKey to OrderFlowInputValue(
-              textValue = text,
-              boolValue = obs.valueBool,
-              note = obs.note,
-              source = obs.source,
-            )
-          },
+        orderFlowValues = initialOrderFlowMap,
         photos = photos.filterNot { it.isDeleted },
+        flowItems = activeFlowItems,
+        isCvdEntryOverridden = entryOverridden,
+        isCvdExitOverridden = exitOverridden,
+        isCvdDirectionOverridden = directionOverridden,
       )
     }
 
@@ -456,9 +621,125 @@ data class TradeFormState(
           isDeleted = false,
         )
       },
+      flowItems = dto.flowItems.mapNotNull { itemDto ->
+        val itemType = TradeFlowItemType.fromWire(itemDto.itemType) ?: return@mapNotNull null
+        if (itemDto.id.isBlank()) return@mapNotNull null
+        TradeFlowItem(
+          id = itemDto.id,
+          tradeId = itemDto.tradeId,
+          itemType = itemType,
+          sortOrder = itemDto.sortOrder,
+          dataJson = itemDto.dataJson.ifBlank { "{}" },
+          source = TradeFlowSource.fromWire(itemDto.source),
+          updatedAt = itemDto.updatedAt,
+          isDeleted = false,
+        )
+      },
+      isCvdEntryOverridden = dto.isCvdEntryOverridden,
+      isCvdExitOverridden = dto.isCvdExitOverridden,
+      isCvdDirectionOverridden = dto.isCvdDirectionOverridden,
     )
   }
 }
+
+@Immutable
+data class TradeFormHeaderState(
+  val isLoaded: Boolean = false,
+  val editingTradeId: String? = null,
+  val restoredFromDraft: Boolean = false,
+  val isDraftSaved: Boolean = false,
+  val isSaving: Boolean = false,
+  val showInstrumentError: Boolean = false,
+)
+
+@Immutable
+data class TradeIdSectionState(
+  val tradeDateMillis: Long = 0L,
+  val instrument: String = "",
+  val showInstrumentError: Boolean = false,
+  val direction: TradeDirection = TradeDirection.LONG,
+  val assetClass: AssetClass? = null,
+  val status: TradeStatus = TradeStatus.PLANNED,
+  val broker: String = "",
+  val account: String = "",
+  val strategy: String = "",
+  val setup: String = "",
+  val tradeCode: String = "",
+  val session: TradingSession? = null,
+  val inKillZone: Boolean = false,
+  val isSessionOverridden: Boolean = false,
+)
+
+@Immutable
+data class TradeExecSectionState(
+  val tradeDateMillis: Long = 0L,
+  val direction: TradeDirection = TradeDirection.LONG,
+  val entryPriceText: String = "",
+  val exitPriceText: String = "",
+  val stopLossText: String = "",
+  val takeProfitText: String = "",
+  val sizeText: String = "",
+  val pointValueText: String = "1",
+  val entryTimeMillis: Long? = null,
+  val exitTimeMillis: Long? = null,
+  val feesText: String = "0",
+  val slippageText: String = "",
+  val accountSizeText: String = "",
+  val pnlIsManual: Boolean = false,
+  val manualGrossPnlText: String = "",
+)
+
+@Immutable
+data class TradePsychSectionState(
+  val preTradeEmotion: String = "",
+  val confidence: Int? = null,
+  val patience: Int? = null,
+  val planConfirmed: Boolean = false,
+  val marketPrepDone: Boolean = false,
+  val setupValid: Boolean = false,
+  val sizingDiscipline: Boolean = false,
+  val slAdherence: Boolean = false,
+  val ruleViolation: Boolean = false,
+  val fomo: Boolean = false,
+  val revengeTrading: Boolean = false,
+  val overtrading: Boolean = false,
+  val executionNotes: String = "",
+)
+
+@Immutable
+data class TradeReviewSectionState(
+  val mistakes: List<String> = emptyList(),
+  val mistakeImpactText: String = "",
+  val dailyRiskLimitStatus: String = "",
+  val postTradeEmotion: String = "",
+  val didWell: String = "",
+  val mistakesRootCause: String = "",
+  val lessonsNextAction: String = "",
+)
+
+@Immutable
+data class TradeOrderFlowSectionState(
+  val orderFlowValues: Map<String, OrderFlowInputValue> = emptyMap(),
+  val flowItems: List<TradeFlowItem> = emptyList(),
+  val tradeDateMillis: Long = 0L,
+  val entryTimeMillis: Long? = null,
+  val isCvdEntryOverridden: Boolean = false,
+  val isCvdExitOverridden: Boolean = false,
+  val isCvdDirectionOverridden: Boolean = false,
+)
+
+@Immutable
+data class TradeChartDocsSectionState(
+  val photos: List<TradePhoto> = emptyList(),
+  val isProcessingPhoto: Boolean = false,
+)
+
+@Immutable
+data class TradeLadderReferencePrices(
+  val entryPrice: BigDecimal? = null,
+  val stopLoss: BigDecimal? = null,
+  val takeProfit: BigDecimal? = null,
+)
 
 class TradeViewModel(
   private val repository: TradeRepository,
@@ -529,6 +810,122 @@ class TradeViewModel(
   private val _formState = MutableStateFlow(TradeFormState())
   val formState: StateFlow<TradeFormState> = _formState.asStateFlow()
 
+  private val _formGeneration = MutableStateFlow(0)
+  val formGeneration: StateFlow<Int> = _formGeneration.asStateFlow()
+
+  val formHeaderState: StateFlow<TradeFormHeaderState> = _formState
+    .map { it.toHeaderState() }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeFormHeaderState())
+
+  val idSectionState: StateFlow<TradeIdSectionState> = _formState
+    .map { it.toIdSectionState() }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeIdSectionState())
+
+  val execSectionState: StateFlow<TradeExecSectionState> = _formState
+    .map { it.toExecSectionState() }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeExecSectionState())
+
+  val psychSectionState: StateFlow<TradePsychSectionState> = _formState
+    .map { it.toPsychSectionState() }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradePsychSectionState())
+
+  val reviewSectionState: StateFlow<TradeReviewSectionState> = _formState
+    .map { it.toReviewSectionState() }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeReviewSectionState())
+
+  val orderFlowSectionState: StateFlow<TradeOrderFlowSectionState> = _formState
+    .map { it.toOrderFlowSectionState() }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeOrderFlowSectionState())
+
+  val chartDocsSectionState: StateFlow<TradeChartDocsSectionState> = _formState
+    .map { it.toChartDocsSectionState() }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeChartDocsSectionState())
+
+  val computedMetrics: StateFlow<TradeComputedMetrics> = execSectionState
+    .map { exec ->
+      TradeCalculator.compute(
+        TradeCalculationInput(
+          direction = exec.direction,
+          entryPrice = TradeCalculator.parseDecimal(exec.entryPriceText),
+          exitPrice = TradeCalculator.parseDecimal(exec.exitPriceText),
+          stopLoss = TradeCalculator.parseDecimal(exec.stopLossText),
+          takeProfit = TradeCalculator.parseDecimal(exec.takeProfitText),
+          size = TradeCalculator.parseDecimal(exec.sizeText),
+          pointValue = TradeCalculator.parseDecimalWithBlankDefault(exec.pointValueText, BigDecimal.ONE),
+          fees = TradeCalculator.parseDecimalWithBlankDefault(exec.feesText, BigDecimal.ZERO),
+          accountSize = TradeCalculator.parseDecimal(exec.accountSizeText),
+          entryTimeMillis = exec.entryTimeMillis,
+          exitTimeMillis = exec.exitTimeMillis,
+          pnlIsManual = exec.pnlIsManual,
+          manualGrossPnl = TradeCalculator.parseDecimal(exec.manualGrossPnlText),
+        ),
+      )
+    }
+    .flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeComputedMetrics())
+
+  val cvdSeriesState: StateFlow<List<CvdSeriesCalculator.CvdChartPoint>> = _formState
+    .map { it.flowItems }
+    .distinctUntilChanged()
+    .map { items ->
+      CvdSeriesCalculator.buildSeries(
+        candles = TradeFlowItem.sortFootprintCandles(items),
+        manualPoints = TradeFlowItem.sortCvdPoints(items),
+      )
+    }
+    .flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+  val ladderPricesState: StateFlow<TradeLadderReferencePrices> = _formState
+    .map { Triple(it.entryPriceText, it.stopLossText, it.takeProfitText) }
+    .distinctUntilChanged()
+    .map { (entryText, slText, tpText) ->
+      TradeLadderReferencePrices(
+        entryPrice = TradeCalculator.parseDecimal(entryText),
+        stopLoss = TradeCalculator.parseDecimal(slText),
+        takeProfit = TradeCalculator.parseDecimal(tpText),
+      )
+    }
+    .flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeLadderReferencePrices())
+
+  val liquiditySummaryState: StateFlow<LiquiditySummary> = combine(
+    ladderPricesState,
+    _formState.map { it.flowItems }.distinctUntilChanged(),
+  ) { prices, items ->
+    val levels = TradeFlowItem.sortLiquidityLevels(items)
+    LiquiditySummaryCalculator.compute(
+      entryPrice = prices.entryPrice,
+      stopLoss = prices.stopLoss,
+      levels = levels,
+    )
+  }
+    .flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LiquiditySummary())
+
+  val orderFlowFilledCountState: StateFlow<Int> = combine(
+    _formState.map { it.orderFlowValues to it.flowItems }.distinctUntilChanged(),
+    customFieldDefs,
+  ) { (values, items), defs ->
+    val builtInCount = OrderFlowFieldCatalog.builtInFields.count { field ->
+      !(values[field.key] ?: OrderFlowInputValue()).isEmptyFor(field.valueType)
+    }
+    val customCount = defs.count { def ->
+      !(values[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType)
+    }
+    val flowItemCount = items.count { !it.isDeleted }
+    builtInCount + customCount + flowItemCount
+  }
+    .flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
   private val _feedback = Channel<TradeFeedback>(Channel.BUFFERED)
   val feedback: Flow<TradeFeedback> = _feedback.receiveAsFlow()
 
@@ -562,19 +959,30 @@ class TradeViewModel(
       } else if (editingTradeId != null) {
         val loaded = withContext(Dispatchers.IO) {
           val trade = repository.getActiveTradeById(editingTradeId)
-          val obs = if (trade != null) repository.getActiveObservationsForTrade(editingTradeId) else emptyList()
-          val photos = if (trade != null) repository.getActivePhotosForTrade(editingTradeId) else emptyList()
-          Triple(trade, obs, photos)
+          if (trade != null) {
+            val obs = repository.getActiveObservationsForTrade(editingTradeId)
+            val photos = repository.getActivePhotosForTrade(editingTradeId)
+            val flowItems = repository.getActiveFlowItemsForTrade(editingTradeId)
+            LoadedTradeBundle(trade, obs, photos, flowItems)
+          } else {
+            null
+          }
         }
-        val existing = loaded.first
-        if (existing != null) {
-          TradeFormState.fromTrade(existing, sessionsConfig.value, loaded.second, loaded.third)
+        if (loaded != null) {
+          TradeFormState.fromTrade(
+            trade = loaded.trade,
+            sessionsConfig = sessionsConfig.value,
+            observations = loaded.observations,
+            photos = loaded.photos,
+            flowItems = loaded.flowItems,
+          )
         } else {
           TradeFormState.freshNew()
         }
       } else {
         TradeFormState.freshNew()
       }
+      _formGeneration.value = _formGeneration.value + 1
       _formState.value = nextState
     }
   }
@@ -591,7 +999,7 @@ class TradeViewModel(
   fun updateEntryTime(entryTimeMillis: Long?) {
     val config = sessionsConfig.value
     updateForm { state ->
-      if (state.isSessionOverridden) {
+      val updatedBase = if (state.isSessionOverridden) {
         state.copy(entryTimeMillis = entryTimeMillis)
       } else {
         val classification = TradeSessionClassifier.classifyEpochMillis(entryTimeMillis, config)
@@ -601,6 +1009,13 @@ class TradeViewModel(
           inKillZone = classification.inKillZone,
         )
       }
+      recomputeCvdAutoFields(updatedBase)
+    }
+  }
+
+  fun updateExitTime(exitTimeMillis: Long?) {
+    updateForm { state ->
+      recomputeCvdAutoFields(state.copy(exitTimeMillis = exitTimeMillis))
     }
   }
 
@@ -670,7 +1085,19 @@ class TradeViewModel(
       } else {
         nextMap[fieldKey] = nextValue
       }
-      state.copy(orderFlowValues = nextMap)
+      val withField = state.copy(
+        orderFlowValues = nextMap,
+        isCvdEntryOverridden = state.isCvdEntryOverridden || fieldKey == OrderFlowFieldCatalog.KEY_CVD_AT_ENTRY,
+        isCvdExitOverridden = state.isCvdExitOverridden || fieldKey == OrderFlowFieldCatalog.KEY_CVD_AT_EXIT,
+        isCvdDirectionOverridden = state.isCvdDirectionOverridden || fieldKey == OrderFlowFieldCatalog.KEY_CVD_DIRECTION,
+      )
+      if (fieldKey == OrderFlowFieldCatalog.KEY_CVD_AT_ENTRY ||
+        fieldKey == OrderFlowFieldCatalog.KEY_CVD_AT_EXIT
+      ) {
+        recomputeCvdAutoFields(withField)
+      } else {
+        withField
+      }
     }
   }
 
@@ -685,6 +1112,186 @@ class TradeViewModel(
         nextMap[fieldKey] = nextValue
       }
       state.copy(orderFlowValues = nextMap)
+    }
+  }
+
+  fun resetCvdEntryToAuto() {
+    updateForm { state ->
+      recomputeCvdAutoFields(state.copy(isCvdEntryOverridden = false))
+    }
+  }
+
+  fun resetCvdExitToAuto() {
+    updateForm { state ->
+      recomputeCvdAutoFields(state.copy(isCvdExitOverridden = false))
+    }
+  }
+
+  fun resetCvdDirectionToAuto() {
+    updateForm { state ->
+      recomputeCvdAutoFields(state.copy(isCvdDirectionOverridden = false))
+    }
+  }
+
+  fun saveFootprintCandle(
+    editingItemId: String?,
+    candle: FootprintCandleData,
+    replaceExistingItemId: String? = null,
+  ) {
+    val current = _formState.value
+    val activeCandles = current.flowItems.filter {
+      !it.isDeleted && it.itemType == TradeFlowItemType.FOOTPRINT_CANDLE
+    }
+    if (editingItemId == null && replaceExistingItemId == null &&
+      activeCandles.size >= MAX_FOOTPRINT_CANDLES_PER_TRADE
+    ) {
+      viewModelScope.launch { _feedback.send(TradeFeedback.FootprintCandleLimitReached) }
+      return
+    }
+
+    updateForm { state ->
+      val now = System.currentTimeMillis()
+      val tradeId = state.editingTradeId.orEmpty()
+      val nextSortOrder = (state.flowItems
+        .filter { it.itemType == TradeFlowItemType.FOOTPRINT_CANDLE }
+        .maxOfOrNull { it.sortOrder } ?: -1) + 1
+      val targetReplaceId = replaceExistingItemId ?: editingItemId
+
+      val remaining = state.flowItems.filterNot { item ->
+        editingItemId != null &&
+          replaceExistingItemId != null &&
+          replaceExistingItemId != editingItemId &&
+          item.id == editingItemId
+      }
+
+      val targetExisting = targetReplaceId?.let { targetId ->
+        remaining.firstOrNull { it.id == targetId }
+      }
+      val updatedList = if (targetExisting != null) {
+        remaining.map { item ->
+          if (item.id == targetExisting.id) {
+            item.copy(
+              dataJson = FootprintCandleCodec.encode(candle),
+              source = TradeFlowSource.USER,
+              updatedAt = maxOf(now, item.updatedAt + 1L),
+            )
+          } else {
+            item
+          }
+        }
+      } else {
+        remaining + TradeFlowItem.fromFootprintCandle(
+          candle = candle,
+          tradeId = tradeId,
+          sortOrder = nextSortOrder,
+          source = TradeFlowSource.USER,
+          updatedAt = now,
+        )
+      }
+      recomputeCvdAutoFields(state.copy(flowItems = updatedList))
+    }
+  }
+
+  fun deleteFootprintCandle(itemId: String) {
+    updateForm { state ->
+      recomputeCvdAutoFields(
+        state.copy(flowItems = state.flowItems.filterNot { it.id == itemId }),
+      )
+    }
+  }
+
+  fun saveCvdPoint(editingItemId: String?, point: CvdPointData) {
+    updateForm { state ->
+      val now = System.currentTimeMillis()
+      val tradeId = state.editingTradeId.orEmpty()
+      val existing = editingItemId?.let { id -> state.flowItems.firstOrNull { it.id == id } }
+      val nextSortOrder = (state.flowItems
+        .filter { it.itemType == TradeFlowItemType.CVD_POINT }
+        .maxOfOrNull { it.sortOrder } ?: -1) + 1
+      val updatedList = if (existing != null) {
+        state.flowItems.map { item ->
+          if (item.id == existing.id) {
+            TradeFlowItem.fromCvdPoint(
+              point = point,
+              id = existing.id,
+              tradeId = tradeId,
+              sortOrder = existing.sortOrder,
+              source = TradeFlowSource.USER,
+              updatedAt = maxOf(now, existing.updatedAt + 1L),
+            )
+          } else {
+            item
+          }
+        }
+      } else {
+        state.flowItems + TradeFlowItem.fromCvdPoint(
+          point = point,
+          tradeId = tradeId,
+          sortOrder = nextSortOrder,
+          source = TradeFlowSource.USER,
+          updatedAt = now,
+        )
+      }
+      recomputeCvdAutoFields(state.copy(flowItems = updatedList))
+    }
+  }
+
+  fun deleteCvdPoint(itemId: String) {
+    updateForm { state ->
+      recomputeCvdAutoFields(
+        state.copy(flowItems = state.flowItems.filterNot { it.id == itemId }),
+      )
+    }
+  }
+
+  fun saveLiquidityLevel(editingItemId: String?, level: LiquidityLevelData) {
+    val current = _formState.value
+    val activeLevels = current.flowItems.filter {
+      !it.isDeleted && it.itemType == TradeFlowItemType.LIQUIDITY_LEVEL
+    }
+    if (editingItemId == null && activeLevels.size >= MAX_LIQUIDITY_LEVELS_PER_TRADE) {
+      viewModelScope.launch { _feedback.send(TradeFeedback.LiquidityLevelLimitReached) }
+      return
+    }
+
+    updateForm { state ->
+      val now = System.currentTimeMillis()
+      val tradeId = state.editingTradeId.orEmpty()
+      val existing = editingItemId?.let { id -> state.flowItems.firstOrNull { it.id == id } }
+      val nextSortOrder = (state.flowItems
+        .filter { it.itemType == TradeFlowItemType.LIQUIDITY_LEVEL }
+        .maxOfOrNull { it.sortOrder } ?: -1) + 1
+      val updatedList = if (existing != null) {
+        state.flowItems.map { item ->
+          if (item.id == existing.id) {
+            TradeFlowItem.fromLiquidityLevel(
+              level = level,
+              id = existing.id,
+              tradeId = tradeId,
+              sortOrder = existing.sortOrder,
+              source = TradeFlowSource.USER,
+              updatedAt = maxOf(now, existing.updatedAt + 1L),
+            )
+          } else {
+            item
+          }
+        }
+      } else {
+        state.flowItems + TradeFlowItem.fromLiquidityLevel(
+          level = level,
+          tradeId = tradeId,
+          sortOrder = nextSortOrder,
+          source = TradeFlowSource.USER,
+          updatedAt = now,
+        )
+      }
+      state.copy(flowItems = updatedList)
+    }
+  }
+
+  fun deleteLiquidityLevel(itemId: String) {
+    updateForm { state ->
+      state.copy(flowItems = state.flowItems.filterNot { it.id == itemId })
     }
   }
 
@@ -964,12 +1571,16 @@ class TradeViewModel(
       val resetState = if (editingId != null) {
         val loaded = withContext(Dispatchers.IO) {
           val trade = repository.getActiveTradeById(editingId)
-          val obs = if (trade != null) repository.getActiveObservationsForTrade(editingId) else emptyList()
-          val photos = if (trade != null) repository.getActivePhotosForTrade(editingId) else emptyList()
-          Triple(trade, obs, photos)
+          if (trade != null) {
+            val obs = repository.getActiveObservationsForTrade(editingId)
+            val photos = repository.getActivePhotosForTrade(editingId)
+            val flowItems = repository.getActiveFlowItemsForTrade(editingId)
+            LoadedTradeBundle(trade, obs, photos, flowItems)
+          } else {
+            null
+          }
         }
-        val saved = loaded.first
-        val savedPaths = loaded.third.map { it.filePath }.toSet()
+        val savedPaths = loaded?.photos.orEmpty().map { it.filePath }.toSet()
         withContext(Dispatchers.IO) {
           previousPhotos.forEach { discarded ->
             if (discarded.filePath !in savedPaths) {
@@ -977,8 +1588,14 @@ class TradeViewModel(
             }
           }
         }
-        if (saved != null) {
-          TradeFormState.fromTrade(saved, sessionsConfig.value, loaded.second, loaded.third)
+        if (loaded != null) {
+          TradeFormState.fromTrade(
+            trade = loaded.trade,
+            sessionsConfig = sessionsConfig.value,
+            observations = loaded.observations,
+            photos = loaded.photos,
+            flowItems = loaded.flowItems,
+          )
         } else {
           TradeFormState.freshNew()
         }
@@ -988,6 +1605,7 @@ class TradeViewModel(
         }
         TradeFormState.freshNew()
       }
+      _formGeneration.value = _formGeneration.value + 1
       _formState.value = resetState
     }
   }
@@ -1004,6 +1622,7 @@ class TradeViewModel(
       }
       if (loadedFormKey == NEW_FORM_KEY) {
         loadedFormKey = null
+        _formGeneration.value = _formGeneration.value + 1
         _formState.value = TradeFormState()
       }
     }
@@ -1125,12 +1744,14 @@ class TradeViewModel(
             trade = trade,
             inputsByFieldKey = state.orderFlowValues,
             activePhotos = promotedPhotos,
+            activeFlowItems = state.flowItems,
             nowMillis = now,
           )
           repository.clearDraftJson()
         }
 
         loadedFormKey = null
+        _formGeneration.value = _formGeneration.value + 1
         _formState.value = TradeFormState()
         _feedback.send(if (isEditing) TradeFeedback.Updated else TradeFeedback.Saved)
         onTradesChanged()
@@ -1221,7 +1842,61 @@ class TradeViewModel(
     return runCatching { draftAdapter.fromJson(json) }.getOrNull()
   }
 
+  private fun recomputeCvdAutoFields(state: TradeFormState): TradeFormState {
+    val sortedCandles = TradeFlowItem.sortFootprintCandles(state.flowItems)
+    val sortedManualPoints = TradeFlowItem.sortCvdPoints(state.flowItems)
+    val series = CvdSeriesCalculator.buildSeries(sortedCandles, sortedManualPoints)
+    val nextMap = state.orderFlowValues.toMutableMap()
+
+    if (!state.isCvdEntryOverridden) {
+      val autoEntry = CvdSeriesCalculator.findNearestValue(series, state.entryTimeMillis)
+      if (autoEntry != null) {
+        nextMap[OrderFlowFieldCatalog.KEY_CVD_AT_ENTRY] = OrderFlowInputValue(
+          textValue = OrderFlowNumberParser.formatRawEditable(autoEntry),
+          source = ObservationSource.USER,
+        )
+      } else {
+        nextMap.remove(OrderFlowFieldCatalog.KEY_CVD_AT_ENTRY)
+      }
+    }
+
+    if (!state.isCvdExitOverridden) {
+      val autoExit = CvdSeriesCalculator.findNearestValue(series, state.exitTimeMillis)
+      if (autoExit != null) {
+        nextMap[OrderFlowFieldCatalog.KEY_CVD_AT_EXIT] = OrderFlowInputValue(
+          textValue = OrderFlowNumberParser.formatRawEditable(autoExit),
+          source = ObservationSource.USER,
+        )
+      } else {
+        nextMap.remove(OrderFlowFieldCatalog.KEY_CVD_AT_EXIT)
+      }
+    }
+
+    if (!state.isCvdDirectionOverridden) {
+      val entryDec = OrderFlowNumberParser.parseDecimal(nextMap[OrderFlowFieldCatalog.KEY_CVD_AT_ENTRY]?.textValue)
+      val exitDec = OrderFlowNumberParser.parseDecimal(nextMap[OrderFlowFieldCatalog.KEY_CVD_AT_EXIT]?.textValue)
+      val autoDir = CvdSeriesCalculator.suggestDirection(entryDec, exitDec, series)
+      if (autoDir != null) {
+        nextMap[OrderFlowFieldCatalog.KEY_CVD_DIRECTION] = OrderFlowInputValue(
+          textValue = autoDir.wireValue,
+          source = ObservationSource.USER,
+        )
+      } else {
+        nextMap.remove(OrderFlowFieldCatalog.KEY_CVD_DIRECTION)
+      }
+    }
+
+    return state.copy(orderFlowValues = nextMap)
+  }
+
   private fun formKeyFor(editingTradeId: String?): String = editingTradeId ?: NEW_FORM_KEY
+
+  private data class LoadedTradeBundle(
+    val trade: Trade,
+    val observations: List<TradeObservation>,
+    val photos: List<TradePhoto>,
+    val flowItems: List<TradeFlowItem>,
+  )
 
   private companion object {
     const val NEW_FORM_KEY = "__new_trade__"

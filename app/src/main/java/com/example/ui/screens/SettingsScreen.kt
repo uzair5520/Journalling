@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,9 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -243,28 +243,34 @@ fun SettingsScreen(
     }
   }
 
-  Column(
+  val cardWidthModifier = Modifier
+    .fillMaxWidth()
+    .widthIn(max = 600.dp)
+  val lastSyncFormatter = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
+
+  LazyColumn(
     modifier = modifier
       .fillMaxSize()
       .imePadding()
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal = 24.dp, vertical = 20.dp)
       .testTag("settings_screen"),
+    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+    verticalArrangement = Arrangement.spacedBy(20.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .widthIn(max = 600.dp),
-      verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
+    item(key = "settings_header", contentType = "settings_header") {
       Text(
         text = stringResource(R.string.settings_title),
         style = MaterialTheme.typography.headlineLarge,
         color = MaterialTheme.colorScheme.onBackground,
+        modifier = cardWidthModifier,
       )
+    }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    item(key = "section_appearance", contentType = "section_appearance") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Text(
           text = stringResource(R.string.settings_section_appearance),
           style = MaterialTheme.typography.labelLarge,
@@ -308,11 +314,13 @@ fun SettingsScreen(
               }
             }
 
-            val options = listOf(
-              ThemeMode.SYSTEM to R.string.settings_theme_system,
-              ThemeMode.LIGHT to R.string.settings_theme_light,
-              ThemeMode.DARK to R.string.settings_theme_dark,
-            )
+            val options = remember {
+              listOf(
+                ThemeMode.SYSTEM to R.string.settings_theme_system,
+                ThemeMode.LIGHT to R.string.settings_theme_light,
+                ThemeMode.DARK to R.string.settings_theme_dark,
+              )
+            }
 
             SingleChoiceSegmentedButtonRow(
               modifier = Modifier
@@ -335,8 +343,13 @@ fun SettingsScreen(
           }
         }
       }
+    }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    item(key = "section_account", contentType = "section_account") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Text(
           text = stringResource(R.string.settings_section_account),
           style = MaterialTheme.typography.labelLarge,
@@ -378,9 +391,9 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("account_signed_in_email"),
                   )
-                  val formattedLastSyncedTime = remember(authState.lastSyncedAtMillis) {
+                  val formattedLastSyncedTime = remember(authState.lastSyncedAtMillis, lastSyncFormatter) {
                     authState.lastSyncedAtMillis?.let { millis ->
-                      SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(millis))
+                      lastSyncFormatter.format(Date(millis))
                     }
                   }
                   val lastSyncedText = if (authState.isSyncing) {
@@ -581,8 +594,13 @@ fun SettingsScreen(
           }
         }
       }
+    }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    item(key = "section_ai_reflect", contentType = "section_ai_toggle") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Text(
           text = stringResource(R.string.settings_section_ai_reflect),
           style = MaterialTheme.typography.labelLarge,
@@ -644,8 +662,13 @@ fun SettingsScreen(
           }
         }
       }
+    }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    item(key = "section_ai_caption", contentType = "section_ai_toggle") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Text(
           text = stringResource(R.string.settings_section_ai_caption),
           style = MaterialTheme.typography.labelLarge,
@@ -707,8 +730,13 @@ fun SettingsScreen(
           }
         }
       }
+    }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    item(key = "section_ai_review", contentType = "section_ai_toggle") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Text(
           text = stringResource(R.string.settings_section_ai_review),
           style = MaterialTheme.typography.labelLarge,
@@ -770,8 +798,13 @@ fun SettingsScreen(
           }
         }
       }
+    }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    item(key = "section_app_lock", contentType = "section_app_lock") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Text(
           text = stringResource(R.string.settings_section_app_lock),
           style = MaterialTheme.typography.labelLarge,
@@ -939,8 +972,13 @@ fun SettingsScreen(
           }
         }
       }
+    }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    item(key = "section_reminder", contentType = "section_reminder") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Text(
           text = stringResource(R.string.settings_section_reminder),
           style = MaterialTheme.typography.labelLarge,
@@ -1091,8 +1129,13 @@ fun SettingsScreen(
           }
         }
       }
+    }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    item(key = "section_export", contentType = "section_export") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Text(
           text = stringResource(R.string.settings_section_export),
           style = MaterialTheme.typography.labelLarge,
@@ -1330,8 +1373,13 @@ fun SettingsScreen(
           }
         }
       }
+    }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    item(key = "section_updates", contentType = "section_updates") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Text(
           text = stringResource(R.string.settings_section_updates),
           style = MaterialTheme.typography.labelLarge,
@@ -1472,14 +1520,22 @@ fun SettingsScreen(
           }
         }
       }
+    }
 
+    item(key = "section_trading_sessions", contentType = "section_trading_sessions") {
       TradingSessionsSettingsCard(
         config = tradingSessionsConfig,
         onUpdateRule = onUpdateTradingSessionRule,
         onResetDefaults = onResetTradingSessions,
+        modifier = cardWidthModifier,
       )
+    }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    item(key = "section_about", contentType = "section_about") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         Text(
           text = stringResource(R.string.settings_section_about),
           style = MaterialTheme.typography.labelLarge,
@@ -1521,7 +1577,9 @@ fun SettingsScreen(
           }
         }
       }
+    }
 
+    item(key = "settings_bottom_spacer", contentType = "settings_spacer") {
       Spacer(modifier = Modifier.height(8.dp))
     }
   }

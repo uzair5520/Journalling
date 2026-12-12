@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -78,7 +79,7 @@ fun ReviewScreen(
     verticalArrangement = Arrangement.spacedBy(18.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item(key = "review_header") {
+    item(key = "review_header", contentType = "review_header") {
       Column(
         modifier = cardWidthModifier,
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -96,7 +97,7 @@ fun ReviewScreen(
       }
     }
 
-    item(key = "review_period_selector") {
+    item(key = "review_period_selector", contentType = "review_period_selector") {
       SingleChoiceSegmentedButtonRow(
         modifier = cardWidthModifier.testTag("review_period_selector"),
       ) {
@@ -115,7 +116,7 @@ fun ReviewScreen(
       }
     }
 
-    item(key = "review_period_navigator") {
+    item(key = "review_period_navigator", contentType = "review_period_navigator") {
       Card(
         modifier = cardWidthModifier,
         colors = CardDefaults.cardColors(
@@ -164,7 +165,7 @@ fun ReviewScreen(
       }
     }
 
-    item(key = "review_stats_card") {
+    item(key = "review_stats_card", contentType = "review_stats_card") {
       Card(
         modifier = cardWidthModifier.testTag("review_stats_card"),
         colors = CardDefaults.cardColors(
@@ -242,7 +243,7 @@ fun ReviewScreen(
     }
 
     if (errorMessage != null) {
-      item(key = "review_error") {
+      item(key = "review_error", contentType = "review_error") {
         Text(
           text = errorMessage,
           style = MaterialTheme.typography.bodyMedium,
@@ -253,7 +254,7 @@ fun ReviewScreen(
     }
 
     if (cachedReview != null) {
-      item(key = "review_result_${cachedReview.periodKey}") {
+      item(key = "review_result_${cachedReview.periodKey}", contentType = "review_result") {
         AiReviewResultCard(
           review = cachedReview,
           modifier = cardWidthModifier,
@@ -262,7 +263,7 @@ fun ReviewScreen(
     }
 
     if (canRequestAiReview) {
-      item(key = "review_ai_action") {
+      item(key = "review_ai_action", contentType = "review_ai_action") {
         if (cachedReview == null && uiState.stats.entryCount == 0) {
           Text(
             text = stringResource(R.string.review_need_entries_note),
@@ -321,7 +322,7 @@ fun ReviewScreen(
       }
     }
 
-    item(key = "review_bottom_spacer") {
+    item(key = "review_bottom_spacer", contentType = "review_bottom_spacer") {
       Spacer(modifier = Modifier.height(8.dp))
     }
   }
@@ -363,8 +364,13 @@ private fun MoodCountPill(
   mood: Mood,
   count: Int,
 ) {
+  val pillBg = lerp(
+    MaterialTheme.colorScheme.surfaceContainerLow,
+    MaterialTheme.colorScheme.primaryContainer,
+    0.65f,
+  )
   Surface(
-    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+    color = pillBg,
     shape = MaterialTheme.shapes.small,
   ) {
     Row(

@@ -1,6 +1,7 @@
 package com.example.model
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.example.R
 import java.math.BigDecimal
 import java.util.UUID
@@ -94,6 +95,7 @@ enum class TradeOutcome(
  * Time-of-day window in [KARACHI_ZONE_ID], expressed as minutes since 00:00 (0..1439).
  * Windows with [endMinute] < [startMinute] wrap across midnight.
  */
+@Immutable
 data class SessionWindow(
   val startMinute: Int,
   val endMinute: Int,
@@ -130,12 +132,14 @@ data class SessionWindow(
   }
 }
 
+@Immutable
 data class SessionRule(
   val session: TradingSession,
   val sessionWindow: SessionWindow,
   val killZoneWindow: SessionWindow,
 )
 
+@Immutable
 data class TradingSessionsConfig(
   val asia: SessionRule = DEFAULT_ASIA,
   val london: SessionRule = DEFAULT_LONDON,
@@ -187,6 +191,7 @@ data class SessionClassification(
   val inKillZone: Boolean,
 )
 
+@Immutable
 data class Trade(
   val id: String = UUID.randomUUID().toString(),
   val updatedAt: Long = System.currentTimeMillis(),

@@ -207,6 +207,132 @@ object TradeSessionClassifier {
     )
   }
 
+  @SuppressLint("NewApi")
+  fun toZoneParts(epochMillis: Long, zoneId: String = KARACHI_ZONE_ID): KarachiDateTimeParts {
+    val safeZone = sanitizeZoneId(zoneId)
+    return if (supportsJavaTime()) {
+      val zdt = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.of(safeZone))
+      KarachiDateTimeParts(
+        year = zdt.year,
+        month = zdt.monthValue,
+        dayOfMonth = zdt.dayOfMonth,
+        hour = zdt.hour,
+        minute = zdt.minute,
+      )
+    } else {
+      val cal = Calendar.getInstance(TimeZone.getTimeZone(safeZone)).apply {
+        timeInMillis = epochMillis
+      }
+      KarachiDateTimeParts(
+        year = cal.get(Calendar.YEAR),
+        month = cal.get(Calendar.MONTH) + 1,
+        dayOfMonth = cal.get(Calendar.DAY_OF_MONTH),
+        hour = cal.get(Calendar.HOUR_OF_DAY),
+        minute = cal.get(Calendar.MINUTE),
+      )
+    }
+  }
+
+  @SuppressLint("NewApi")
+  fun fromZoneParts(
+    year: Int,
+    month: Int,
+    dayOfMonth: Int,
+    hour: Int = 0,
+    minute: Int = 0,
+    zoneId: String = KARACHI_ZONE_ID,
+  ): Long {
+    val safeZone = sanitizeZoneId(zoneId)
+    return if (supportsJavaTime()) {
+      ZonedDateTime.of(
+        year,
+        month.coerceIn(1, 12),
+        dayOfMonth.coerceIn(1, 31),
+        hour.coerceIn(0, 23),
+        minute.coerceIn(0, 59),
+        0,
+        0,
+        ZoneId.of(safeZone),
+      ).toInstant().toEpochMilli()
+    } else {
+      Calendar.getInstance(TimeZone.getTimeZone(safeZone)).apply {
+        clear()
+        set(year, month.coerceIn(1, 12) - 1, dayOfMonth.coerceIn(1, 31), hour.coerceIn(0, 23), minute.coerceIn(0, 59), 0)
+        set(Calendar.MILLISECOND, 0)
+      }.timeInMillis
+    }
+  }
+
+  fun zoneMillisToUtcPickerMillis(epochMillis: Long, zoneId: String = KARACHI_ZONE_ID): Long {
+    val p = toZoneParts(epochMillis, zoneId)
+    return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+      clear()
+      set(p.year, p.month - 1, p.dayOfMonth)
+    }.timeInMillis
+  }
+
+  fun utcPickerDateWithZoneTime(
+    utcDateMillis: Long,
+    hour: Int,
+    minute: Int,
+    zoneId: String = KARACHI_ZONE_ID,
+  ): Long {
+    val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+      timeInMillis = utcDateMillis
+    }
+    return fromZoneParts(
+      year = utc.get(Calendar.YEAR),
+      month = utc.get(Calendar.MONTH) + 1,
+      dayOfMonth = utc.get(Calendar.DAY_OF_MONTH),
+      hour = hour,
+      minute = minute,
+      zoneId = zoneId,
+    )
+  }
+
+  fun formatTimeInZone(epochMillis: Long, zoneId: String = KARACHI_ZONE_ID): String {
+    val p = toZoneParts(epochMillis, zoneId)
+    return String.format(Locale.US, "%02d:%02d", p.hour, p.minute)
+  }
+
+  fun formatDateInZone(epochMillis: Long, zoneId: String = KARACHI_ZONE_ID): String {
+    val p = toZoneParts(epochMillis, zoneId)
+    val safeZone = sanitizeZoneId(zoneId)
+    val cal = Calendar.getInstance(TimeZone.getTimeZone(safeZone), Locale.US).apply {
+      clear()
+      set(p.year, p.month - 1, p.dayOfMonth, 12, 0, 0)
+    }
+    val monthName = cal.getDisplayName(Calendar.MONTH, Calendar.SHORT, Locale.getDefault()) ?: ""
+    return "$monthName ${p.dayOfMonth}, ${p.year}"
+  }
+
+  fun formatDateTimeCompactInZone(epochMillis: Long, zoneId: String = KARACHI_ZONE_ID): String {
+    val p = toZoneParts(epochMillis, zoneId)
+    val safeZone = sanitizeZoneId(zoneId)
+    val cal = Calendar.getInstance(TimeZone.getTimeZone(safeZone), Locale.US).apply {
+      clear()
+      set(p.year, p.month - 1, p.dayOfMonth, 12, 0, 0)
+    }
+    val monthName = cal.getDisplayName(Calendar.MONTH, Calendar.SHORT, Locale.getDefault()) ?: ""
+    return String.format(Locale.getDefault(), "%s %d · %02d:%02d", monthName, p.dayOfMonth, p.hour, p.minute)
+  }
+
+  @SuppressLint("NewApi")
+  fun sanitizeZoneId(zoneId: String?): String {
+    val candidate = zoneId?.trim().orEmpty()
+    if (candidate.isEmpty()) return KARACHI_ZONE_ID
+    return if (supportsJavaTime()) {
+      runCatching { ZoneId.of(candidate).id }.getOrDefault(KARACHI_ZONE_ID)
+    } else {
+      val tz = TimeZone.getTimeZone(candidate)
+      if (tz.id == "GMT" && !candidate.equals("GMT", ignoreCase = true) && !candidate.equals("UTC", ignoreCase = true)) {
+        KARACHI_ZONE_ID
+      } else {
+        tz.id
+      }
+    }
+  }
+
   private fun supportsJavaTime(): Boolean {
     // On host JVM tests Build.VERSION.SDK_INT is 0 and java.time is present on JDK 11+.
     return Build.VERSION.SDK_INT == 0 || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
