@@ -7,8 +7,12 @@ import com.example.data.remote.RemoteJournalEntryDto
 import com.example.data.remote.RemoteJournalPhotoDto
 import com.example.data.remote.RemoteTradeDto
 import com.example.data.remote.SupabaseEntriesApi
+import com.example.data.remote.SupabaseOrderFlowApi
 import com.example.data.remote.SupabasePhotosApi
+import com.example.data.remote.SupabaseTradePhotosApi
 import com.example.data.remote.SupabaseTradesApi
+import com.example.data.remote.buildOrderFlowMoshi
+import com.example.data.remote.buildTradePhotosMoshi
 import com.example.data.remote.buildTradesMoshi
 import com.example.data.remote.toDomain
 import com.example.data.remote.toRemoteDto
@@ -77,11 +81,35 @@ class JournalSyncRepository(
       .create(SupabaseTradesApi::class.java)
   }
 
+  private val orderFlowApi: SupabaseOrderFlowApi? by lazy {
+    if (!authRepository.isConfigured) return@lazy null
+    val orderFlowMoshi = buildOrderFlowMoshi(authRepository.moshi)
+    Retrofit.Builder()
+      .baseUrl("${authRepository.supabaseUrl}/")
+      .client(authRepository.okHttpClient)
+      .addConverterFactory(MoshiConverterFactory.create(orderFlowMoshi).withNullSerialization())
+      .build()
+      .create(SupabaseOrderFlowApi::class.java)
+  }
+
+  private val tradePhotosApi: SupabaseTradePhotosApi? by lazy {
+    if (!authRepository.isConfigured) return@lazy null
+    val tradePhotosMoshi = buildTradePhotosMoshi(authRepository.moshi)
+    Retrofit.Builder()
+      .baseUrl("${authRepository.supabaseUrl}/")
+      .client(authRepository.okHttpClient)
+      .addConverterFactory(MoshiConverterFactory.create(tradePhotosMoshi).withNullSerialization())
+      .build()
+      .create(SupabaseTradePhotosApi::class.java)
+  }
+
   suspend fun syncAll(): SyncResult = syncMutex.withLock {
     withContext(Dispatchers.IO) {
       val eApi = entriesApi ?: return@withContext SyncResult.NotConfigured
       val pApi = photosApi ?: return@withContext SyncResult.NotConfigured
       val tApi = tradesApi ?: return@withContext SyncResult.NotConfigured
+      val ofApi = orderFlowApi ?: return@withContext SyncResult.NotConfigured
+      val tpApi = tradePhotosApi ?: return@withContext SyncResult.NotConfigured
       var session = authRepository.getValidSession() ?: return@withContext SyncResult.NotSignedIn
 
       try {
@@ -105,6 +133,47 @@ class JournalSyncRepository(
         }
         if (tradeSyncOutcome != null) {
           return@withContext tradeSyncOutcome
+        }
+
+        // 4. Sync observation field definitions after trades.
+        val fieldDefSyncOutcome = OrderFlowSyncHelper.syncFieldDefs(
+          api = ofApi,
+          authRepository = authRepository,
+          tradeRepository = tradeRepository,
+          initialSession = session,
+        ) { refreshed ->
+          session = refreshed
+        }
+        if (fieldDefSyncOutcome != null) {
+          return@withContext fieldDefSyncOutcome
+        }
+
+        // 5. Sync trade observations after trades and field definitions.
+        val observationSyncOutcome = OrderFlowSyncHelper.syncObservations(
+          api = ofApi,
+          authRepository = authRepository,
+          tradeRepository = tradeRepository,
+          initialSession = session,
+        ) { refreshed ->
+          session = refreshed
+        }
+        if (observationSyncOutcome != null) {
+          return@withContext observationSyncOutcome
+        }
+
+        // 6. Sync trade screenshots (storage bucket + /rest/v1/trade_photos) after trades.
+        val tradePhotoSyncOutcome = TradePhotosSyncHelper.syncTradePhotos(
+          tradePhotosApi = tpApi,
+          photosBucketApi = pApi,
+          authRepository = authRepository,
+          tradeRepository = tradeRepository,
+          photoStorage = photoStorage,
+          initialSession = session,
+        ) { refreshed ->
+          session = refreshed
+        }
+        if (tradePhotoSyncOutcome != null) {
+          return@withContext tradePhotoSyncOutcome
         }
 
         val syncedAt = System.currentTimeMillis()

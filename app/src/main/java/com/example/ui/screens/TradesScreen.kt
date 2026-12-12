@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CandlestickChart
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -61,6 +62,7 @@ import java.math.BigDecimal
 @Composable
 fun TradesScreen(
   trades: List<Trade>,
+  photoCountsByTrade: Map<String, Int>,
   hasNewTradeDraft: Boolean,
   onNewTradeClick: () -> Unit,
   onDiscardDraftClick: () -> Unit,
@@ -224,6 +226,7 @@ fun TradesScreen(
       ) { trade ->
         SwipeableTradeCard(
           trade = trade,
+          photoCount = photoCountsByTrade[trade.id] ?: 0,
           onClick = { onTradeClick(trade.id) },
           onDelete = { onDeleteTrade(trade) },
           modifier = contentWidth,
@@ -240,6 +243,7 @@ fun TradesScreen(
 @Composable
 private fun SwipeableTradeCard(
   trade: Trade,
+  photoCount: Int,
   onClick: () -> Unit,
   onDelete: () -> Unit,
   modifier: Modifier = Modifier,
@@ -285,6 +289,7 @@ private fun SwipeableTradeCard(
     content = {
       TradeCard(
         trade = trade,
+        photoCount = photoCount,
         onClick = onClick,
       )
     },
@@ -294,6 +299,7 @@ private fun SwipeableTradeCard(
 @Composable
 private fun TradeCard(
   trade: Trade,
+  photoCount: Int,
   onClick: () -> Unit,
 ) {
   val tradeColors = LocalTradeColors.current
@@ -483,6 +489,39 @@ private fun TradeCard(
               color = outcomeColor,
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             )
+          }
+        }
+
+        if (photoCount > 0) {
+          Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.testTag("trade_card_photo_count_${trade.id}"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.PhotoLibrary,
+                contentDescription = pluralStringResource(
+                  R.plurals.trade_photos_count_cd,
+                  photoCount,
+                  photoCount,
+                ),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(13.dp),
+              )
+              Text(
+                text = photoCount.toString(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontWeight = FontWeight.SemiBold,
+                  fontFeatureSettings = "tnum",
+                ),
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
+            }
           }
         }
 

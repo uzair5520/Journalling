@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,17 +52,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.model.ObservationFieldDef
+import com.example.model.ObservationSection
+import com.example.model.ObservationValueType
+import com.example.model.OrderFlowFieldCatalog
+import com.example.model.OrderFlowInputValue
+import com.example.model.StarterPack
 import com.example.model.TradeCalculator
+import com.example.model.TradePhotoCategory
 import com.example.model.TradeSessionClassifier
 import com.example.model.TradingSession
 import com.example.ui.TradeFormState
+import com.example.ui.components.AddCustomFieldDialog
+import com.example.ui.components.ChartDocumentationSectionContent
 import com.example.ui.components.CollapsibleTradeSectionCard
+import com.example.ui.components.OrderFlowSectionContent
+import com.example.ui.components.RenameCustomFieldDialog
 import com.example.ui.components.TradeExecutionSectionContent
 import com.example.ui.components.TradeIdentificationSectionContent
 import com.example.ui.components.TradePsychologySectionContent
@@ -71,12 +84,16 @@ private enum class ActiveDateTimeTarget {
   NONE,
   ENTRY,
   EXIT,
+  PHOTO_TIME,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TradeFormScreen(
   state: TradeFormState,
+  customFieldDefs: List<ObservationFieldDef>,
+  hiddenFieldDefs: List<ObservationFieldDef>,
+  addedStarterPacks: Set<StarterPack>,
   onUpdate: ((TradeFormState) -> TradeFormState) -> Unit,
   onUpdateEntryTime: (Long?) -> Unit,
   onSelectSessionManual: (TradingSession?) -> Unit,
@@ -84,6 +101,22 @@ fun TradeFormScreen(
   onResetSessionToAuto: () -> Unit,
   onToggleMistake: (String) -> Unit,
   onAddCustomMistake: (String) -> Unit,
+  onUpdateOrderFlowText: (String, String) -> Unit,
+  onUpdateOrderFlowBool: (String, Boolean?) -> Unit,
+  onAddCustomField: (ObservationSection, String, ObservationValueType, List<String>) -> Unit,
+  onAddStarterPack: (StarterPack) -> Unit,
+  onMoveCustomField: (ObservationSection, String, Boolean) -> Unit,
+  onRenameCustomField: (String, String) -> Unit,
+  onHideCustomField: (String) -> Unit,
+  onRestoreHiddenField: (String) -> Unit,
+  onAddTradePhotos: (TradePhotoCategory, List<Uri>) -> Unit,
+  onReplaceTradePhoto: (String, Uri) -> Unit,
+  onDeleteTradePhoto: (String) -> Unit,
+  onUpdateTradePhotoDescription: (String, String) -> Unit,
+  onUpdateTradePhotoTakenTime: (String, Long) -> Unit,
+  onShowMessage: (Int) -> Unit,
+  onExternalAppFlowStarting: () -> Unit,
+  onCancelExternalAppFlow: () -> Unit,
   onPersistDraftImmediately: () -> Unit,
   onDiscardDraft: () -> Unit,
   onBackClick: () -> Unit,
@@ -113,9 +146,15 @@ fun TradeFormScreen(
   var execExpanded by rememberSaveable { mutableStateOf(true) }
   var psychExpanded by rememberSaveable { mutableStateOf(false) }
   var reviewExpanded by rememberSaveable { mutableStateOf(false) }
+  var orderFlowExpanded by rememberSaveable { mutableStateOf(false) }
+  var chartDocsExpanded by rememberSaveable { mutableStateOf(false) }
+
+  var addCustomFieldSectionName by rememberSaveable { mutableStateOf<String?>(null) }
+  var renamingFieldId by rememberSaveable { mutableStateOf<String?>(null) }
 
   var showTradeDatePicker by rememberSaveable { mutableStateOf(false) }
   var dateTimeTarget by rememberSaveable { mutableStateOf(ActiveDateTimeTarget.NONE) }
+  var editingPhotoId by rememberSaveable { mutableStateOf<String?>(null) }
 
   LaunchedEffect(state.showInstrumentError) {
     if (state.showInstrumentError) {
@@ -186,6 +225,27 @@ fun TradeFormScreen(
 
   val reviewSummary = if (state.mistakes.isNotEmpty()) {
     state.mistakes.joinToString(", ")
+  } else {
+    null
+  }
+
+  val orderFlowFilledCount = remember(state.orderFlowValues, customFieldDefs) {
+    val builtInCount = OrderFlowFieldCatalog.builtInFields.count { field ->
+      !(state.orderFlowValues[field.key] ?: OrderFlowInputValue()).isEmptyFor(field.valueType)
+    }
+    val customCount = customFieldDefs.count { def ->
+      !(state.orderFlowValues[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType)
+    }
+    builtInCount + customCount
+  }
+  val orderFlowSummary = if (orderFlowFilledCount > 0) {
+    pluralStringResource(R.plurals.order_flow_filled_count, orderFlowFilledCount, orderFlowFilledCount)
+  } else {
+    null
+  }
+
+  val chartDocsSummary = if (state.photos.isNotEmpty()) {
+    pluralStringResource(R.plurals.trade_photos_summary_count, state.photos.size, state.photos.size)
   } else {
     null
   }
@@ -373,6 +433,51 @@ fun TradeFormScreen(
         )
       }
 
+      CollapsibleTradeSectionCard(
+        stepNumber = 5,
+        title = stringResource(R.string.trade_section_order_flow),
+        summary = orderFlowSummary,
+        expanded = orderFlowExpanded,
+        onToggleExpanded = { orderFlowExpanded = !orderFlowExpanded },
+        headerTestTag = "trade_section_5_header",
+      ) {
+        OrderFlowSectionContent(
+          valuesByKey = state.orderFlowValues,
+          customFieldDefs = customFieldDefs,
+          onFieldTextChange = onUpdateOrderFlowText,
+          onFieldBoolChange = onUpdateOrderFlowBool,
+          onOpenAddFieldDialog = { section -> addCustomFieldSectionName = section.name },
+          onMoveCustomField = onMoveCustomField,
+          onRenameCustomField = { def -> renamingFieldId = def.id },
+          onHideCustomField = onHideCustomField,
+        )
+      }
+
+      CollapsibleTradeSectionCard(
+        stepNumber = 6,
+        title = stringResource(R.string.trade_section_chart_documentation),
+        summary = chartDocsSummary,
+        expanded = chartDocsExpanded,
+        onToggleExpanded = { chartDocsExpanded = !chartDocsExpanded },
+        headerTestTag = "trade_section_6_header",
+      ) {
+        ChartDocumentationSectionContent(
+          photos = state.photos,
+          isProcessingPhoto = state.isProcessingPhoto,
+          onAddPhotos = onAddTradePhotos,
+          onReplacePhoto = onReplaceTradePhoto,
+          onDeletePhoto = onDeleteTradePhoto,
+          onUpdateDescription = onUpdateTradePhotoDescription,
+          onPickPhotoTime = { photo ->
+            editingPhotoId = photo.id
+            dateTimeTarget = ActiveDateTimeTarget.PHOTO_TIME
+          },
+          onShowMessage = onShowMessage,
+          onExternalAppFlowStarting = onExternalAppFlowStarting,
+          onCancelExternalAppFlow = onCancelExternalAppFlow,
+        )
+      }
+
       Spacer(modifier = Modifier.height(20.dp))
     }
   }
@@ -409,26 +514,82 @@ fun TradeFormScreen(
   }
 
   if (dateTimeTarget != ActiveDateTimeTarget.NONE) {
-    val isEntry = dateTimeTarget == ActiveDateTimeTarget.ENTRY
-    val initialMillis = if (isEntry) {
-      state.entryTimeMillis ?: defaultTimestampOnTradeDate(state.tradeDateMillis)
-    } else {
-      state.exitTimeMillis ?: state.entryTimeMillis ?: defaultTimestampOnTradeDate(state.tradeDateMillis)
-    }
-    KarachiDateTimePickerDialog(
-      title = stringResource(
-        if (isEntry) R.string.trade_pick_entry_time_title else R.string.trade_pick_exit_time_title,
-      ),
-      initialMillis = initialMillis,
-      onDismiss = { dateTimeTarget = ActiveDateTimeTarget.NONE },
-      onConfirm = { chosenMillis ->
-        dateTimeTarget = ActiveDateTimeTarget.NONE
-        if (isEntry) {
-          onUpdateEntryTime(chosenMillis)
+    when (dateTimeTarget) {
+      ActiveDateTimeTarget.ENTRY -> {
+        val initialMillis = state.entryTimeMillis ?: defaultTimestampOnTradeDate(state.tradeDateMillis)
+        KarachiDateTimePickerDialog(
+          title = stringResource(R.string.trade_pick_entry_time_title),
+          initialMillis = initialMillis,
+          onDismiss = { dateTimeTarget = ActiveDateTimeTarget.NONE },
+          onConfirm = { chosenMillis ->
+            dateTimeTarget = ActiveDateTimeTarget.NONE
+            onUpdateEntryTime(chosenMillis)
+          },
+        )
+      }
+      ActiveDateTimeTarget.EXIT -> {
+        val initialMillis = state.exitTimeMillis
+          ?: state.entryTimeMillis
+          ?: defaultTimestampOnTradeDate(state.tradeDateMillis)
+        KarachiDateTimePickerDialog(
+          title = stringResource(R.string.trade_pick_exit_time_title),
+          initialMillis = initialMillis,
+          onDismiss = { dateTimeTarget = ActiveDateTimeTarget.NONE },
+          onConfirm = { chosenMillis ->
+            dateTimeTarget = ActiveDateTimeTarget.NONE
+            onUpdate { it.copy(exitTimeMillis = chosenMillis) }
+          },
+        )
+      }
+      ActiveDateTimeTarget.PHOTO_TIME -> {
+        val targetPhoto = editingPhotoId?.let { id -> state.photos.firstOrNull { it.id == id } }
+        if (targetPhoto == null) {
+          dateTimeTarget = ActiveDateTimeTarget.NONE
+          editingPhotoId = null
         } else {
-          onUpdate { it.copy(exitTimeMillis = chosenMillis) }
+          KarachiDateTimePickerDialog(
+            title = stringResource(R.string.trade_pick_photo_time_title),
+            initialMillis = targetPhoto.takenTimeMillis,
+            onDismiss = {
+              dateTimeTarget = ActiveDateTimeTarget.NONE
+              editingPhotoId = null
+            },
+            onConfirm = { chosenMillis ->
+              dateTimeTarget = ActiveDateTimeTarget.NONE
+              editingPhotoId = null
+              onUpdateTradePhotoTakenTime(targetPhoto.id, chosenMillis)
+            },
+          )
         }
+      }
+      ActiveDateTimeTarget.NONE -> Unit
+    }
+  }
+
+  val addFieldSection = addCustomFieldSectionName?.let { ObservationSection.fromWire(it) }
+  if (addFieldSection != null) {
+    AddCustomFieldDialog(
+      section = addFieldSection,
+      hiddenFieldsInSection = hiddenFieldDefs.filter { it.section == addFieldSection },
+      hasCoinGlassPack = StarterPack.COINGLASS in addedStarterPacks,
+      hasBookmapPack = StarterPack.BOOKMAP in addedStarterPacks,
+      onDismiss = { addCustomFieldSectionName = null },
+      onCreateField = { label, valueType, choices ->
+        onAddCustomField(addFieldSection, label, valueType, choices)
       },
+      onAddStarterPack = onAddStarterPack,
+      onRestoreHiddenField = onRestoreHiddenField,
+    )
+  }
+
+  val renamingFieldDef = renamingFieldId?.let { targetId ->
+    customFieldDefs.firstOrNull { it.id == targetId }
+  }
+  if (renamingFieldDef != null) {
+    RenameCustomFieldDialog(
+      fieldDef = renamingFieldDef,
+      onDismiss = { renamingFieldId = null },
+      onConfirmRename = { newLabel -> onRenameCustomField(renamingFieldDef.id, newLabel) },
     )
   }
 }

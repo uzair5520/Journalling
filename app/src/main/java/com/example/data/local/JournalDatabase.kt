@@ -8,14 +8,24 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-  entities = [JournalEntryEntity::class, JournalPhotoEntity::class, TradeEntity::class],
-  version = 3,
+  entities = [
+    JournalEntryEntity::class,
+    JournalPhotoEntity::class,
+    TradeEntity::class,
+    TradeObservationEntity::class,
+    ObservationFieldDefEntity::class,
+    TradePhotoEntity::class,
+  ],
+  version = 5,
   exportSchema = false,
 )
 abstract class JournalDatabase : RoomDatabase() {
   abstract fun journalEntryDao(): JournalEntryDao
   abstract fun journalPhotoDao(): JournalPhotoDao
   abstract fun tradeDao(): TradeDao
+  abstract fun tradeObservationDao(): TradeObservationDao
+  abstract fun observationFieldDefDao(): ObservationFieldDefDao
+  abstract fun tradePhotoDao(): TradePhotoDao
 
   companion object {
     val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -94,6 +104,104 @@ abstract class JournalDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `trade_observations` (
+            `id` TEXT NOT NULL,
+            `trade_id` TEXT NOT NULL,
+            `section` TEXT NOT NULL,
+            `field_key` TEXT NOT NULL,
+            `kind` TEXT NOT NULL,
+            `value_text` TEXT,
+            `value_num` TEXT,
+            `value_bool` INTEGER,
+            `note` TEXT,
+            `source` TEXT NOT NULL,
+            `updated_at` INTEGER NOT NULL,
+            `is_deleted` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent(),
+        )
+        db.execSQL(
+          "CREATE UNIQUE INDEX IF NOT EXISTS `index_trade_observations_trade_id_field_key` ON `trade_observations` (`trade_id`, `field_key`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_trade_observations_trade_id` ON `trade_observations` (`trade_id`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_trade_observations_updated_at` ON `trade_observations` (`updated_at`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_trade_observations_is_deleted` ON `trade_observations` (`is_deleted`)",
+        )
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `observation_field_defs` (
+            `id` TEXT NOT NULL,
+            `section` TEXT NOT NULL,
+            `key` TEXT NOT NULL,
+            `label` TEXT NOT NULL,
+            `value_type` TEXT NOT NULL,
+            `kind` TEXT NOT NULL,
+            `choices` TEXT NOT NULL,
+            `sort_order` INTEGER NOT NULL,
+            `updated_at` INTEGER NOT NULL,
+            `is_deleted` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent(),
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_observation_field_defs_section_sort_order` ON `observation_field_defs` (`section`, `sort_order`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_observation_field_defs_key` ON `observation_field_defs` (`key`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_observation_field_defs_updated_at` ON `observation_field_defs` (`updated_at`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_observation_field_defs_is_deleted` ON `observation_field_defs` (`is_deleted`)",
+        )
+      }
+    }
+
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `trade_photos` (
+            `id` TEXT NOT NULL,
+            `trade_id` TEXT NOT NULL,
+            `category` TEXT NOT NULL,
+            `description` TEXT,
+            `taken_time_millis` INTEGER NOT NULL,
+            `file_path` TEXT NOT NULL,
+            `updated_at` INTEGER NOT NULL,
+            `is_deleted` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent(),
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_trade_photos_trade_id` ON `trade_photos` (`trade_id`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_trade_photos_trade_id_category` ON `trade_photos` (`trade_id`, `category`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_trade_photos_updated_at` ON `trade_photos` (`updated_at`)",
+        )
+        db.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_trade_photos_is_deleted` ON `trade_photos` (`is_deleted`)",
+        )
+      }
+    }
+
     @Volatile
     private var INSTANCE: JournalDatabase? = null
 
@@ -104,7 +212,7 @@ abstract class JournalDatabase : RoomDatabase() {
           JournalDatabase::class.java,
           "journal_database",
         )
-          .addMigrations(MIGRATION_2_3)
+          .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
           .build()
           .also { INSTANCE = it }
       }

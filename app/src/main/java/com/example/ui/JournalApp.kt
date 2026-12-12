@@ -162,7 +162,11 @@ fun JournalApp(
   val context = LocalContext.current
 
   val trades by tradeViewModel.trades.collectAsStateWithLifecycle()
+  val tradePhotoCounts by tradeViewModel.photoCountsByTrade.collectAsStateWithLifecycle()
   val tradingSessionsConfig by tradeViewModel.sessionsConfig.collectAsStateWithLifecycle()
+  val customFieldDefs by tradeViewModel.customFieldDefs.collectAsStateWithLifecycle()
+  val hiddenFieldDefs by tradeViewModel.hiddenFieldDefs.collectAsStateWithLifecycle()
+  val addedStarterPacks by tradeViewModel.addedStarterPacks.collectAsStateWithLifecycle()
   val hasNewTradeDraft by tradeViewModel.hasNewTradeDraft.collectAsStateWithLifecycle()
   val tradeFormState by tradeViewModel.formState.collectAsStateWithLifecycle()
 
@@ -230,6 +234,24 @@ fun JournalApp(
           snackbarHostState.showSnackbar(context.getString(R.string.trade_save_error))
         TradeFeedback.SessionsReset ->
           snackbarHostState.showSnackbar(context.getString(R.string.settings_trading_sessions_reset_message))
+        is TradeFeedback.StarterPackAdded -> {
+          val packTitle = context.getString(feedback.pack.titleRes)
+          snackbarHostState.showSnackbar(
+            context.getString(R.string.order_flow_pack_added_message, packTitle),
+          )
+        }
+        is TradeFeedback.StarterPackAlreadyAdded -> {
+          val packTitle = context.getString(feedback.pack.titleRes)
+          snackbarHostState.showSnackbar(
+            context.getString(R.string.order_flow_pack_already_added_message, packTitle),
+          )
+        }
+        TradeFeedback.TradePhotoLimitCategory ->
+          snackbarHostState.showSnackbar(context.getString(R.string.trade_photos_limit_category))
+        TradeFeedback.TradePhotoLimitTotal ->
+          snackbarHostState.showSnackbar(context.getString(R.string.trade_photos_limit_total))
+        TradeFeedback.TradePhotoSaveError ->
+          snackbarHostState.showSnackbar(context.getString(R.string.trade_photos_save_error))
         is TradeFeedback.Deleted -> {
           val result = snackbarHostState.showSnackbar(
             message = context.getString(R.string.trade_deleted_message),
@@ -311,7 +333,11 @@ fun JournalApp(
             selectedEntryId = selectedEntryId,
             isTradeFormOpen = isTradeFormOpen,
             trades = trades,
+            tradePhotoCounts = tradePhotoCounts,
             tradingSessionsConfig = tradingSessionsConfig,
+            customFieldDefs = customFieldDefs,
+            hiddenFieldDefs = hiddenFieldDefs,
+            addedStarterPacks = addedStarterPacks,
             hasNewTradeDraft = hasNewTradeDraft,
             tradeFormState = tradeFormState,
             tradeViewModel = tradeViewModel,
@@ -444,7 +470,11 @@ fun JournalApp(
           selectedEntryId = selectedEntryId,
           isTradeFormOpen = isTradeFormOpen,
           trades = trades,
+          tradePhotoCounts = tradePhotoCounts,
           tradingSessionsConfig = tradingSessionsConfig,
+          customFieldDefs = customFieldDefs,
+          hiddenFieldDefs = hiddenFieldDefs,
+          addedStarterPacks = addedStarterPacks,
           hasNewTradeDraft = hasNewTradeDraft,
           tradeFormState = tradeFormState,
           tradeViewModel = tradeViewModel,
@@ -562,7 +592,11 @@ private fun JournalScreenContent(
   selectedEntryId: String?,
   isTradeFormOpen: Boolean,
   trades: List<com.example.model.Trade>,
+  tradePhotoCounts: Map<String, Int>,
   tradingSessionsConfig: com.example.model.TradingSessionsConfig,
+  customFieldDefs: List<com.example.model.ObservationFieldDef>,
+  hiddenFieldDefs: List<com.example.model.ObservationFieldDef>,
+  addedStarterPacks: Set<com.example.model.StarterPack>,
   hasNewTradeDraft: Boolean,
   tradeFormState: TradeFormState,
   tradeViewModel: TradeViewModel,
@@ -685,6 +719,9 @@ private fun JournalScreenContent(
     } else if (isTradeFormOpen) {
       TradeFormScreen(
         state = tradeFormState,
+        customFieldDefs = customFieldDefs,
+        hiddenFieldDefs = hiddenFieldDefs,
+        addedStarterPacks = addedStarterPacks,
         onUpdate = tradeViewModel::updateForm,
         onUpdateEntryTime = tradeViewModel::updateEntryTime,
         onSelectSessionManual = tradeViewModel::selectSessionManual,
@@ -692,6 +729,22 @@ private fun JournalScreenContent(
         onResetSessionToAuto = tradeViewModel::resetSessionToAuto,
         onToggleMistake = tradeViewModel::toggleMistake,
         onAddCustomMistake = tradeViewModel::addCustomMistake,
+        onUpdateOrderFlowText = tradeViewModel::updateOrderFlowText,
+        onUpdateOrderFlowBool = tradeViewModel::updateOrderFlowBool,
+        onAddCustomField = tradeViewModel::addCustomField,
+        onAddStarterPack = tradeViewModel::addStarterPack,
+        onMoveCustomField = tradeViewModel::moveCustomField,
+        onRenameCustomField = tradeViewModel::renameCustomField,
+        onHideCustomField = tradeViewModel::hideCustomField,
+        onRestoreHiddenField = tradeViewModel::restoreHiddenField,
+        onAddTradePhotos = tradeViewModel::addTradePhotos,
+        onReplaceTradePhoto = tradeViewModel::replaceTradePhoto,
+        onDeleteTradePhoto = tradeViewModel::deleteTradePhoto,
+        onUpdateTradePhotoDescription = tradeViewModel::updateTradePhotoDescription,
+        onUpdateTradePhotoTakenTime = tradeViewModel::updateTradePhotoTakenTime,
+        onShowMessage = onShowMessage,
+        onExternalAppFlowStarting = onExternalAppFlowStarting,
+        onCancelExternalAppFlow = onCancelExternalAppFlow,
         onPersistDraftImmediately = tradeViewModel::persistDraftImmediately,
         onDiscardDraft = tradeViewModel::discardActiveDraft,
         onBackClick = onCloseTradeForm,
@@ -732,6 +785,7 @@ private fun JournalScreenContent(
         )
         JournalDestination.Trades -> TradesScreen(
           trades = trades,
+          photoCountsByTrade = tradePhotoCounts,
           hasNewTradeDraft = hasNewTradeDraft,
           onNewTradeClick = onNewTradeClick,
           onDiscardDraftClick = tradeViewModel::discardSavedNewDraft,

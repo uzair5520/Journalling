@@ -1,6 +1,7 @@
 package com.example.ui
 
 import com.example.model.KARACHI_ZONE_ID
+import com.example.model.ObservationSource
 import com.example.model.TradeDirection
 import com.example.model.TradeStatus
 import com.squareup.moshi.JsonAdapter
@@ -57,6 +58,25 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "didWell",
     "mistakesRootCause",
     "lessonsNextAction",
+    "orderFlowValues",
+    "photos",
+  )
+
+  private val draftValueOptions: JsonReader.Options = JsonReader.Options.of(
+    "textValue",
+    "boolValue",
+    "note",
+    "source",
+  )
+
+  private val photoDraftOptions: JsonReader.Options = JsonReader.Options.of(
+    "id",
+    "tradeId",
+    "category",
+    "description",
+    "takenTimeMillis",
+    "filePath",
+    "updatedAt",
   )
 
   override fun fromJson(reader: JsonReader): TradeDraftDto {
@@ -108,6 +128,8 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     var didWell = ""
     var mistakesRootCause = ""
     var lessonsNextAction = ""
+    var orderFlowValues: Map<String, OrderFlowDraftValue> = emptyMap()
+    var photos: List<TradePhotoDraftDto> = emptyList()
 
     reader.beginObject()
     while (reader.hasNext()) {
@@ -172,6 +194,41 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
         45 -> didWell = readNullableString(reader).orEmpty()
         46 -> mistakesRootCause = readNullableString(reader).orEmpty()
         47 -> lessonsNextAction = readNullableString(reader).orEmpty()
+        48 -> {
+          if (reader.peek() == JsonReader.Token.BEGIN_OBJECT) {
+            val map = linkedMapOf<String, OrderFlowDraftValue>()
+            reader.beginObject()
+            while (reader.hasNext()) {
+              val key = reader.nextName()
+              if (reader.peek() == JsonReader.Token.BEGIN_OBJECT) {
+                map[key] = readDraftValue(reader)
+              } else {
+                reader.skipValue()
+              }
+            }
+            reader.endObject()
+            orderFlowValues = map
+          } else {
+            reader.skipValue()
+          }
+        }
+        49 -> {
+          if (reader.peek() == JsonReader.Token.BEGIN_ARRAY) {
+            val list = mutableListOf<TradePhotoDraftDto>()
+            reader.beginArray()
+            while (reader.hasNext()) {
+              if (reader.peek() == JsonReader.Token.BEGIN_OBJECT) {
+                readPhotoDraft(reader)?.let(list::add)
+              } else {
+                reader.skipValue()
+              }
+            }
+            reader.endArray()
+            photos = list
+          } else {
+            reader.skipValue()
+          }
+        }
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -229,6 +286,8 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       didWell = didWell,
       mistakesRootCause = mistakesRootCause,
       lessonsNextAction = lessonsNextAction,
+      orderFlowValues = orderFlowValues,
+      photos = photos,
     )
   }
 
@@ -289,7 +348,103 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     writer.name("didWell").value(value.didWell)
     writer.name("mistakesRootCause").value(value.mistakesRootCause)
     writer.name("lessonsNextAction").value(value.lessonsNextAction)
+    writer.name("orderFlowValues")
+    writer.beginObject()
+    value.orderFlowValues.forEach { (key, draftValue) ->
+      writer.name(key)
+      writer.beginObject()
+      writer.name("textValue").value(draftValue.textValue)
+      writer.name("boolValue").value(draftValue.boolValue)
+      writer.name("note").value(draftValue.note)
+      writer.name("source").value(draftValue.source)
+      writer.endObject()
+    }
     writer.endObject()
+    writer.name("photos")
+    writer.beginArray()
+    value.photos.forEach { photo ->
+      writer.beginObject()
+      writer.name("id").value(photo.id)
+      writer.name("tradeId").value(photo.tradeId)
+      writer.name("category").value(photo.category)
+      writer.name("description").value(photo.description)
+      writer.name("takenTimeMillis").value(photo.takenTimeMillis)
+      writer.name("filePath").value(photo.filePath)
+      writer.name("updatedAt").value(photo.updatedAt)
+      writer.endObject()
+    }
+    writer.endArray()
+    writer.endObject()
+  }
+
+  private fun readDraftValue(reader: JsonReader): OrderFlowDraftValue {
+    var textValue = ""
+    var boolValue: Boolean? = null
+    var note: String? = null
+    var source = ObservationSource.USER.name
+    reader.beginObject()
+    while (reader.hasNext()) {
+      when (reader.selectName(draftValueOptions)) {
+        0 -> textValue = readNullableString(reader).orEmpty()
+        1 -> boolValue = readNullableBoolean(reader)
+        2 -> note = readNullableString(reader)
+        3 -> source = readNullableString(reader) ?: source
+        else -> {
+          reader.skipName()
+          reader.skipValue()
+        }
+      }
+    }
+    reader.endObject()
+    return OrderFlowDraftValue(
+      textValue = textValue,
+      boolValue = boolValue,
+      note = note,
+      source = source,
+    )
+  }
+
+  private fun readPhotoDraft(reader: JsonReader): TradePhotoDraftDto? {
+    var id: String? = null
+    var tradeId = ""
+    var category: String? = null
+    var description: String? = null
+    var takenTimeMillis: Long? = null
+    var filePath: String? = null
+    var updatedAt: Long? = null
+
+    reader.beginObject()
+    while (reader.hasNext()) {
+      when (reader.selectName(photoDraftOptions)) {
+        0 -> id = readNullableString(reader)
+        1 -> tradeId = readNullableString(reader).orEmpty()
+        2 -> category = readNullableString(reader)
+        3 -> description = readNullableString(reader)
+        4 -> takenTimeMillis = readNullableLong(reader)
+        5 -> filePath = readNullableString(reader)
+        6 -> updatedAt = readNullableLong(reader)
+        else -> {
+          reader.skipName()
+          reader.skipValue()
+        }
+      }
+    }
+    reader.endObject()
+
+    val validId = id ?: return null
+    val validCategory = category ?: return null
+    val validTime = takenTimeMillis ?: return null
+    val validPath = filePath ?: return null
+    val validUpdatedAt = updatedAt ?: validTime
+    return TradePhotoDraftDto(
+      id = validId,
+      tradeId = tradeId,
+      category = validCategory,
+      description = description,
+      takenTimeMillis = validTime,
+      filePath = validPath,
+      updatedAt = validUpdatedAt,
+    )
   }
 
   private fun readNullableString(reader: JsonReader): String? = when (reader.peek()) {

@@ -1,17 +1,31 @@
 package com.example.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.TradeRepository
+import com.example.data.local.PhotoStorageManager
 import com.example.model.AssetClass
 import com.example.model.KARACHI_ZONE_ID
+import com.example.model.MAX_TRADE_PHOTOS_PER_CATEGORY
+import com.example.model.MAX_TRADE_PHOTOS_PER_TRADE
+import com.example.model.ObservationFieldDef
+import com.example.model.ObservationSection
+import com.example.model.ObservationSource
+import com.example.model.ObservationValueType
+import com.example.model.OrderFlowInputValue
 import com.example.model.SessionRule
+import com.example.model.StarterPack
 import com.example.model.Trade
 import com.example.model.TradeCalculationInput
 import com.example.model.TradeCalculator
 import com.example.model.TradeComputedMetrics
 import com.example.model.TradeDirection
+import com.example.model.TradeObservation
+import com.example.model.TradePhoto
+import com.example.model.TradePhotoCategory
+import com.example.model.TradePhotoValidation
 import com.example.model.TradeSessionClassifier
 import com.example.model.TradeStatus
 import com.example.model.TradingSession
@@ -43,7 +57,29 @@ sealed interface TradeFeedback {
   data object Error : TradeFeedback
   data class Deleted(val tradeId: String) : TradeFeedback
   data object SessionsReset : TradeFeedback
+  data class StarterPackAdded(val pack: StarterPack) : TradeFeedback
+  data class StarterPackAlreadyAdded(val pack: StarterPack) : TradeFeedback
+  data object TradePhotoLimitCategory : TradeFeedback
+  data object TradePhotoLimitTotal : TradeFeedback
+  data object TradePhotoSaveError : TradeFeedback
 }
+
+data class OrderFlowDraftValue(
+  val textValue: String = "",
+  val boolValue: Boolean? = null,
+  val note: String? = null,
+  val source: String = ObservationSource.USER.name,
+)
+
+data class TradePhotoDraftDto(
+  val id: String,
+  val tradeId: String = "",
+  val category: String,
+  val description: String? = null,
+  val takenTimeMillis: Long,
+  val filePath: String,
+  val updatedAt: Long,
+)
 
 data class TradeDraftDto(
   val editingTradeId: String? = null,
@@ -94,6 +130,8 @@ data class TradeDraftDto(
   val didWell: String = "",
   val mistakesRootCause: String = "",
   val lessonsNextAction: String = "",
+  val orderFlowValues: Map<String, OrderFlowDraftValue> = emptyMap(),
+  val photos: List<TradePhotoDraftDto> = emptyList(),
 )
 
 data class TradeFormState(
@@ -104,6 +142,7 @@ data class TradeFormState(
   val isDraftSaved: Boolean = false,
   val showInstrumentError: Boolean = false,
   val isSaving: Boolean = false,
+  val isProcessingPhoto: Boolean = false,
   val tradeCode: String = "",
   val tradeDateMillis: Long = System.currentTimeMillis(),
   val timezone: String = KARACHI_ZONE_ID,
@@ -151,6 +190,8 @@ data class TradeFormState(
   val didWell: String = "",
   val mistakesRootCause: String = "",
   val lessonsNextAction: String = "",
+  val orderFlowValues: Map<String, OrderFlowInputValue> = emptyMap(),
+  val photos: List<TradePhoto> = emptyList(),
 ) {
   fun computeMetrics(): TradeComputedMetrics = TradeCalculator.compute(
     TradeCalculationInput(
@@ -219,6 +260,25 @@ data class TradeFormState(
     didWell = didWell,
     mistakesRootCause = mistakesRootCause,
     lessonsNextAction = lessonsNextAction,
+    orderFlowValues = orderFlowValues.mapValues { (_, v) ->
+      OrderFlowDraftValue(
+        textValue = v.textValue,
+        boolValue = v.boolValue,
+        note = v.note,
+        source = v.source.name,
+      )
+    },
+    photos = photos.filterNot { it.isDeleted }.map { photo ->
+      TradePhotoDraftDto(
+        id = photo.id,
+        tradeId = photo.tradeId,
+        category = photo.category.name,
+        description = photo.description,
+        takenTimeMillis = photo.takenTimeMillis,
+        filePath = photo.filePath,
+        updatedAt = photo.updatedAt,
+      )
+    },
   )
 
   companion object {
@@ -243,6 +303,8 @@ data class TradeFormState(
     fun fromTrade(
       trade: Trade,
       sessionsConfig: TradingSessionsConfig,
+      observations: List<TradeObservation> = emptyList(),
+      photos: List<TradePhoto> = emptyList(),
     ): TradeFormState {
       val auto = TradeSessionClassifier.classifyEpochMillis(trade.entryTimeMillis, sessionsConfig)
       val overridden = trade.session != auto.session || trade.inKillZone != auto.inKillZone
@@ -300,6 +362,22 @@ data class TradeFormState(
         didWell = trade.didWell.orEmpty(),
         mistakesRootCause = trade.mistakesRootCause.orEmpty(),
         lessonsNextAction = trade.lessonsNextAction.orEmpty(),
+        orderFlowValues = observations
+          .filterNot { it.isDeleted }
+          .associate { obs ->
+            val text = if (obs.valueNum != null) {
+              TradeCalculator.normalizeForStorage(obs.valueNum).orEmpty()
+            } else {
+              obs.valueText.orEmpty()
+            }
+            obs.fieldKey to OrderFlowInputValue(
+              textValue = text,
+              boolValue = obs.valueBool,
+              note = obs.note,
+              source = obs.source,
+            )
+          },
+        photos = photos.filterNot { it.isDeleted },
       )
     }
 
@@ -356,12 +434,35 @@ data class TradeFormState(
       didWell = dto.didWell,
       mistakesRootCause = dto.mistakesRootCause,
       lessonsNextAction = dto.lessonsNextAction,
+      orderFlowValues = dto.orderFlowValues.mapValues { (_, v) ->
+        OrderFlowInputValue(
+          textValue = v.textValue,
+          boolValue = v.boolValue,
+          note = v.note,
+          source = ObservationSource.fromWire(v.source),
+        )
+      },
+      photos = dto.photos.mapNotNull { photoDto ->
+        val category = TradePhotoCategory.fromWire(photoDto.category) ?: return@mapNotNull null
+        if (photoDto.id.isBlank() || photoDto.filePath.isBlank()) return@mapNotNull null
+        TradePhoto(
+          id = photoDto.id,
+          tradeId = photoDto.tradeId,
+          category = category,
+          description = photoDto.description,
+          takenTimeMillis = photoDto.takenTimeMillis,
+          filePath = photoDto.filePath,
+          updatedAt = photoDto.updatedAt,
+          isDeleted = false,
+        )
+      },
     )
   }
 }
 
 class TradeViewModel(
   private val repository: TradeRepository,
+  private val photoStorage: PhotoStorageManager,
   moshi: Moshi,
   private val onTradesChanged: () -> Unit,
 ) : ViewModel() {
@@ -378,11 +479,41 @@ class TradeViewModel(
     initialValue = emptyList(),
   )
 
+  val photoCountsByTrade: StateFlow<Map<String, Int>> = repository.activePhotoCountsByTrade.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5_000),
+    initialValue = emptyMap(),
+  )
+
   val sessionsConfig: StateFlow<TradingSessionsConfig> = repository.sessionsConfig.stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5_000),
     initialValue = TradingSessionsConfig.DEFAULT,
   )
+
+  val customFieldDefs: StateFlow<List<ObservationFieldDef>> = repository.activeFieldDefs.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5_000),
+    initialValue = emptyList(),
+  )
+
+  val hiddenFieldDefs: StateFlow<List<ObservationFieldDef>> = repository.hiddenFieldDefs.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5_000),
+    initialValue = emptyList(),
+  )
+
+  val addedStarterPacks: StateFlow<Set<StarterPack>> = repository.allFieldDefsIncludingDeleted
+    .map { defs ->
+      StarterPack.entries.filter { pack ->
+        defs.any { it.key.startsWith(pack.keyPrefix) }
+      }.toSet()
+    }
+    .stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = emptySet(),
+    )
 
   val hasNewTradeDraft: StateFlow<Boolean> = repository.draftJson
     .map { json ->
@@ -429,11 +560,15 @@ class TradeViewModel(
       val nextState = if (draft != null && draft.editingTradeId == editingTradeId) {
         TradeFormState.fromDraft(draft)
       } else if (editingTradeId != null) {
-        val existing = withContext(Dispatchers.IO) {
-          repository.getActiveTradeById(editingTradeId)
+        val loaded = withContext(Dispatchers.IO) {
+          val trade = repository.getActiveTradeById(editingTradeId)
+          val obs = if (trade != null) repository.getActiveObservationsForTrade(editingTradeId) else emptyList()
+          val photos = if (trade != null) repository.getActivePhotosForTrade(editingTradeId) else emptyList()
+          Triple(trade, obs, photos)
         }
+        val existing = loaded.first
         if (existing != null) {
-          TradeFormState.fromTrade(existing, sessionsConfig.value)
+          TradeFormState.fromTrade(existing, sessionsConfig.value, loaded.second, loaded.third)
         } else {
           TradeFormState.freshNew()
         }
@@ -525,6 +660,286 @@ class TradeViewModel(
     }
   }
 
+  fun updateOrderFlowText(fieldKey: String, value: String) {
+    updateForm { state ->
+      val current = state.orderFlowValues[fieldKey] ?: OrderFlowInputValue()
+      val nextValue = current.copy(textValue = value, source = ObservationSource.USER)
+      val nextMap = state.orderFlowValues.toMutableMap()
+      if (nextValue.textValue.isEmpty() && nextValue.boolValue == null && nextValue.note.isNullOrBlank()) {
+        nextMap.remove(fieldKey)
+      } else {
+        nextMap[fieldKey] = nextValue
+      }
+      state.copy(orderFlowValues = nextMap)
+    }
+  }
+
+  fun updateOrderFlowBool(fieldKey: String, value: Boolean?) {
+    updateForm { state ->
+      val current = state.orderFlowValues[fieldKey] ?: OrderFlowInputValue()
+      val nextValue = current.copy(boolValue = value, source = ObservationSource.USER)
+      val nextMap = state.orderFlowValues.toMutableMap()
+      if (nextValue.boolValue == null && nextValue.textValue.isBlank() && nextValue.note.isNullOrBlank()) {
+        nextMap.remove(fieldKey)
+      } else {
+        nextMap[fieldKey] = nextValue
+      }
+      state.copy(orderFlowValues = nextMap)
+    }
+  }
+
+  fun addCustomField(
+    section: ObservationSection,
+    label: String,
+    valueType: ObservationValueType,
+    choices: List<String>,
+  ) {
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        repository.addCustomField(
+          section = section,
+          label = label,
+          valueType = valueType,
+          choices = choices,
+        )
+      }
+      onTradesChanged()
+    }
+  }
+
+  fun addStarterPack(pack: StarterPack) {
+    viewModelScope.launch {
+      val added = withContext(Dispatchers.IO) {
+        repository.addStarterPack(pack)
+      }
+      if (added) {
+        _feedback.send(TradeFeedback.StarterPackAdded(pack))
+        onTradesChanged()
+      } else {
+        _feedback.send(TradeFeedback.StarterPackAlreadyAdded(pack))
+      }
+    }
+  }
+
+  fun renameCustomField(id: String, newLabel: String) {
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        repository.renameFieldDef(id = id, newLabel = newLabel)
+      }
+      onTradesChanged()
+    }
+  }
+
+  fun moveCustomField(section: ObservationSection, id: String, moveUp: Boolean) {
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        repository.moveFieldDef(section = section, id = id, moveUp = moveUp)
+      }
+      onTradesChanged()
+    }
+  }
+
+  fun hideCustomField(id: String) {
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        repository.hideFieldDef(id = id)
+      }
+      onTradesChanged()
+    }
+  }
+
+  fun restoreHiddenField(id: String) {
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        repository.restoreFieldDef(id = id)
+      }
+      onTradesChanged()
+    }
+  }
+
+  fun addTradePhotos(category: TradePhotoCategory, uris: List<Uri>) {
+    if (uris.isEmpty()) return
+    val currentState = _formState.value
+    if (!currentState.isLoaded || currentState.isSaving || currentState.isProcessingPhoto) return
+
+    val remaining = TradePhotoValidation.remainingSlotsForCategory(currentState.photos, category)
+    if (currentState.photos.size >= MAX_TRADE_PHOTOS_PER_TRADE) {
+      viewModelScope.launch { _feedback.send(TradeFeedback.TradePhotoLimitTotal) }
+      return
+    }
+    if (remaining <= 0) {
+      viewModelScope.launch { _feedback.send(TradeFeedback.TradePhotoLimitCategory) }
+      return
+    }
+
+    val accepted = uris.take(remaining)
+    val overflowFeedback = if (uris.size > remaining) {
+      val categoryRemaining = (MAX_TRADE_PHOTOS_PER_CATEGORY -
+        currentState.photos.count { it.category == category }).coerceAtLeast(0)
+      if (remaining < categoryRemaining) {
+        TradeFeedback.TradePhotoLimitTotal
+      } else {
+        TradeFeedback.TradePhotoLimitCategory
+      }
+    } else {
+      null
+    }
+
+    _formState.value = currentState.copy(isProcessingPhoto = true)
+
+    viewModelScope.launch {
+      val newPhotos = mutableListOf<TradePhoto>()
+      var hadFailure = false
+      val tradeId = currentState.editingTradeId.orEmpty()
+      val baseTime = System.currentTimeMillis()
+
+      accepted.forEachIndexed { index, uri ->
+        val photoId = UUID.randomUUID().toString()
+        val savedPath = runCatching {
+          photoStorage.saveChartScreenshot(
+            sourceUri = uri,
+            photoId = photoId,
+            isPendingReplacement = false,
+          )
+        }.getOrNull()
+        if (savedPath != null) {
+          val stamp = baseTime + index
+          newPhotos += TradePhoto(
+            id = photoId,
+            tradeId = tradeId,
+            category = category,
+            description = null,
+            takenTimeMillis = stamp,
+            filePath = savedPath,
+            updatedAt = stamp,
+            isDeleted = false,
+          )
+        } else {
+          hadFailure = true
+        }
+      }
+
+      if (newPhotos.isNotEmpty()) {
+        val latest = _formState.value
+        val remainingNow = TradePhotoValidation.remainingSlotsForCategory(latest.photos, category)
+        val toAdd = newPhotos.take(remainingNow)
+        val dropped = newPhotos.drop(remainingNow)
+        if (dropped.isNotEmpty()) {
+          withContext(Dispatchers.IO) {
+            dropped.forEach { photoStorage.deletePathQuietly(it.filePath) }
+          }
+        }
+        val updated = latest.copy(
+          isProcessingPhoto = false,
+          isDirty = true,
+          isDraftSaved = false,
+          photos = latest.photos + toAdd,
+        )
+        _formState.value = updated
+        scheduleDraftAutosave(updated)
+      } else {
+        _formState.value = _formState.value.copy(isProcessingPhoto = false)
+      }
+
+      if (hadFailure) {
+        _feedback.send(TradeFeedback.TradePhotoSaveError)
+      } else if (overflowFeedback != null) {
+        _feedback.send(overflowFeedback)
+      }
+    }
+  }
+
+  fun replaceTradePhoto(photoId: String, uri: Uri) {
+    val currentState = _formState.value
+    if (!currentState.isLoaded || currentState.isSaving || currentState.isProcessingPhoto) return
+    val existing = currentState.photos.firstOrNull { it.id == photoId } ?: return
+
+    _formState.value = currentState.copy(isProcessingPhoto = true)
+
+    viewModelScope.launch {
+      // Write replacement to a pending path so Discard/Reset keeps any saved canonical file intact
+      val nextPath = runCatching {
+        photoStorage.saveChartScreenshot(
+          sourceUri = uri,
+          photoId = photoId,
+          isPendingReplacement = true,
+        )
+      }.getOrNull()
+
+      if (nextPath != null) {
+        if (!photoStorage.isCanonicalTradePhotoPath(photoId, existing.filePath) &&
+          existing.filePath != nextPath
+        ) {
+          withContext(Dispatchers.IO) {
+            photoStorage.deletePathQuietly(existing.filePath)
+          }
+        }
+        val now = System.currentTimeMillis()
+        val latest = _formState.value
+        val updated = latest.copy(
+          isProcessingPhoto = false,
+          isDirty = true,
+          isDraftSaved = false,
+          photos = latest.photos.map { photo ->
+            if (photo.id == photoId) {
+              photo.copy(
+                filePath = nextPath,
+                updatedAt = maxOf(now, photo.updatedAt + 1L),
+              )
+            } else {
+              photo
+            }
+          },
+        )
+        _formState.value = updated
+        scheduleDraftAutosave(updated)
+      } else {
+        _formState.value = _formState.value.copy(isProcessingPhoto = false)
+        _feedback.send(TradeFeedback.TradePhotoSaveError)
+      }
+    }
+  }
+
+  fun deleteTradePhoto(photoId: String) {
+    val target = _formState.value.photos.firstOrNull { it.id == photoId } ?: return
+    if (!photoStorage.isCanonicalTradePhotoPath(target.id, target.filePath)) {
+      viewModelScope.launch(Dispatchers.IO) {
+        photoStorage.deletePathQuietly(target.filePath)
+      }
+    }
+    updateForm { state ->
+      state.copy(photos = state.photos.filterNot { it.id == photoId })
+    }
+  }
+
+  fun updateTradePhotoDescription(photoId: String, description: String) {
+    updateForm { state ->
+      state.copy(
+        photos = state.photos.map { photo ->
+          if (photo.id == photoId) {
+            photo.copy(description = description)
+          } else {
+            photo
+          }
+        },
+      )
+    }
+  }
+
+  fun updateTradePhotoTakenTime(photoId: String, takenTimeMillis: Long) {
+    updateForm { state ->
+      state.copy(
+        photos = state.photos.map { photo ->
+          if (photo.id == photoId) {
+            photo.copy(takenTimeMillis = takenTimeMillis)
+          } else {
+            photo
+          }
+        },
+      )
+    }
+  }
+
   fun persistDraftImmediately() {
     val current = _formState.value
     if (!current.isLoaded || !current.isDirty || current.isSaving) return
@@ -539,6 +954,7 @@ class TradeViewModel(
   }
 
   fun discardActiveDraft() {
+    val previousPhotos = _formState.value.photos
     val editingId = _formState.value.editingTradeId
     autosaveJob?.cancel()
     viewModelScope.launch {
@@ -546,9 +962,30 @@ class TradeViewModel(
         repository.clearDraftJson()
       }
       val resetState = if (editingId != null) {
-        val saved = withContext(Dispatchers.IO) { repository.getActiveTradeById(editingId) }
-        if (saved != null) TradeFormState.fromTrade(saved, sessionsConfig.value) else TradeFormState.freshNew()
+        val loaded = withContext(Dispatchers.IO) {
+          val trade = repository.getActiveTradeById(editingId)
+          val obs = if (trade != null) repository.getActiveObservationsForTrade(editingId) else emptyList()
+          val photos = if (trade != null) repository.getActivePhotosForTrade(editingId) else emptyList()
+          Triple(trade, obs, photos)
+        }
+        val saved = loaded.first
+        val savedPaths = loaded.third.map { it.filePath }.toSet()
+        withContext(Dispatchers.IO) {
+          previousPhotos.forEach { discarded ->
+            if (discarded.filePath !in savedPaths) {
+              photoStorage.deletePathQuietly(discarded.filePath)
+            }
+          }
+        }
+        if (saved != null) {
+          TradeFormState.fromTrade(saved, sessionsConfig.value, loaded.second, loaded.third)
+        } else {
+          TradeFormState.freshNew()
+        }
       } else {
+        withContext(Dispatchers.IO) {
+          previousPhotos.forEach { photoStorage.deletePathQuietly(it.filePath) }
+        }
         TradeFormState.freshNew()
       }
       _formState.value = resetState
@@ -561,6 +998,7 @@ class TradeViewModel(
       withContext(Dispatchers.IO) {
         val current = decodeDraft(repository.readDraftJsonOnce())
         if (current != null && current.editingTradeId == null) {
+          current.photos.forEach { photoStorage.deletePathQuietly(it.filePath) }
           repository.clearDraftJson()
         }
       }
@@ -672,7 +1110,23 @@ class TradeViewModel(
         )
 
         withContext(Dispatchers.IO) {
-          repository.saveTrade(trade)
+          val promotedPhotos = state.photos.map { photo ->
+            val promotedPath = photoStorage.promotePendingTradePhoto(photo.id, photo.filePath)
+            if (promotedPath != photo.filePath) {
+              photo.copy(
+                filePath = promotedPath,
+                updatedAt = maxOf(photo.updatedAt, now),
+              )
+            } else {
+              photo
+            }
+          }
+          repository.saveTradeWithDetails(
+            trade = trade,
+            inputsByFieldKey = state.orderFlowValues,
+            activePhotos = promotedPhotos,
+            nowMillis = now,
+          )
           repository.clearDraftJson()
         }
 
@@ -694,6 +1148,11 @@ class TradeViewModel(
         repository.softDeleteTrade(trade.id)
         val draft = decodeDraft(repository.readDraftJsonOnce())
         if (draft?.editingTradeId == trade.id) {
+          draft.photos.forEach { photo ->
+            if (!photoStorage.isCanonicalTradePhotoPath(photo.id, photo.filePath)) {
+              photoStorage.deletePathQuietly(photo.filePath)
+            }
+          }
           repository.clearDraftJson()
         }
       }
@@ -772,6 +1231,7 @@ class TradeViewModel(
   object Factory {
     fun create(
       repository: TradeRepository,
+      photoStorage: PhotoStorageManager,
       moshi: Moshi,
       onTradesChanged: () -> Unit,
     ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
@@ -779,6 +1239,7 @@ class TradeViewModel(
       override fun <T : ViewModel> create(modelClass: Class<T>): T {
         return TradeViewModel(
           repository = repository,
+          photoStorage = photoStorage,
           moshi = moshi,
           onTradesChanged = onTradesChanged,
         ) as T

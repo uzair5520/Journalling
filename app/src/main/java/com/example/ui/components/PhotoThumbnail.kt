@@ -25,22 +25,41 @@ fun PhotoThumbnail(
   contentDescription: String?,
   modifier: Modifier = Modifier,
 ) {
+  PhotoThumbnail(
+    photoId = photo.id,
+    filePath = photo.filePath,
+    updatedAt = photo.updatedAt,
+    thumbnailSize = thumbnailSize,
+    contentDescription = contentDescription,
+    modifier = modifier,
+  )
+}
+
+@Composable
+fun PhotoThumbnail(
+  photoId: String,
+  filePath: String,
+  updatedAt: Long,
+  thumbnailSize: Dp,
+  contentDescription: String?,
+  modifier: Modifier = Modifier,
+) {
   val density = LocalDensity.current
   val targetMaxPx = remember(thumbnailSize, density.density) {
     with(density) { (thumbnailSize.toPx() * 1.25f).roundToInt() }.coerceIn(96, 360)
   }
-  val cacheKey = remember(photo.id, photo.updatedAt, targetMaxPx) {
-    PhotoThumbnailCache.buildKey(photo.id, photo.updatedAt, targetMaxPx)
+  val cacheKey = remember(photoId, updatedAt, targetMaxPx) {
+    PhotoThumbnailCache.buildKey(photoId, updatedAt, targetMaxPx)
   }
 
   var bitmap by remember(cacheKey) {
     mutableStateOf(PhotoThumbnailCache.getCached(cacheKey))
   }
 
-  LaunchedEffect(photo.filePath, cacheKey, targetMaxPx) {
+  LaunchedEffect(filePath, cacheKey, targetMaxPx) {
     if (bitmap == null) {
       bitmap = PhotoThumbnailCache.loadThumbnail(
-        filePath = photo.filePath,
+        filePath = filePath,
         cacheKey = cacheKey,
         maxDimPx = targetMaxPx,
       )

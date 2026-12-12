@@ -1064,7 +1064,7 @@ private fun DecimalInputField(
   )
 }
 
-private fun sanitizeDecimalInput(raw: String, allowNegative: Boolean): String {
+internal fun sanitizeDecimalInput(raw: String, allowNegative: Boolean): String {
   val trimmed = raw.replace(" ", "")
   val result = StringBuilder(trimmed.length)
   var hasDot = false

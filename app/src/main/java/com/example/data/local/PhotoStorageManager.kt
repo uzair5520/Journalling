@@ -22,10 +22,20 @@ class PhotoStorageManager(private val context: Context) {
   private val photosDir: File
     get() = File(context.filesDir, "journal_photos").apply { mkdirs() }
 
+  private val tradePhotosDir: File
+    get() = File(context.filesDir, "trade_photos").apply { mkdirs() }
+
   private val tempCameraDir: File
     get() = File(context.cacheDir, "camera_temp").apply { mkdirs() }
 
   fun localPhotoFile(photoId: String): File = File(photosDir, "$photoId.jpg")
+
+  fun localTradePhotoFile(photoId: String): File = File(tradePhotosDir, "$photoId.jpg")
+
+  fun localTradePhotoPath(photoId: String): String = localTradePhotoFile(photoId).absolutePath
+
+  fun isCanonicalTradePhotoPath(photoId: String, path: String): Boolean =
+    path == localTradePhotoPath(photoId)
 
   fun localPhotoPath(photoId: String): String = localPhotoFile(photoId).absolutePath
 
@@ -35,27 +45,46 @@ class PhotoStorageManager(private val context: Context) {
   }
 
   suspend fun writeStreamToPhoto(photoId: String, inputStream: InputStream): String =
-    withContext(Dispatchers.IO) {
-      val destFile = localPhotoFile(photoId)
-      val tempFile = File(photosDir, "$photoId.tmp")
-      try {
-        FileOutputStream(tempFile).use { output ->
-          inputStream.copyTo(output)
-          output.fd.sync()
-        }
-        if (destFile.exists()) {
-          destFile.delete()
-        }
-        if (!tempFile.renameTo(destFile)) {
-          tempFile.copyTo(destFile, overwrite = true)
-          tempFile.delete()
-        }
-        destFile.absolutePath
-      } catch (e: Exception) {
-        runCatching { tempFile.delete() }
-        throw e
+    writeStreamToTargetFile(
+      dir = photosDir,
+      destFile = localPhotoFile(photoId),
+      tempName = "$photoId.tmp",
+      inputStream = inputStream,
+    )
+
+  suspend fun writeStreamToTradePhoto(photoId: String, inputStream: InputStream): String =
+    writeStreamToTargetFile(
+      dir = tradePhotosDir,
+      destFile = localTradePhotoFile(photoId),
+      tempName = "$photoId.tmp",
+      inputStream = inputStream,
+    )
+
+  private suspend fun writeStreamToTargetFile(
+    dir: File,
+    destFile: File,
+    tempName: String,
+    inputStream: InputStream,
+  ): String = withContext(Dispatchers.IO) {
+    val tempFile = File(dir, tempName)
+    try {
+      FileOutputStream(tempFile).use { output ->
+        inputStream.copyTo(output)
+        output.fd.sync()
       }
+      if (destFile.exists()) {
+        destFile.delete()
+      }
+      if (!tempFile.renameTo(destFile)) {
+        tempFile.copyTo(destFile, overwrite = true)
+        tempFile.delete()
+      }
+      destFile.absolutePath
+    } catch (e: Exception) {
+      runCatching { tempFile.delete() }
+      throw e
     }
+  }
 
   fun createTempCameraCapture(): Pair<File, Uri> {
     val tempFile = File(tempCameraDir, "capture_${UUID.randomUUID()}.jpg")
@@ -118,6 +147,132 @@ class PhotoStorageManager(private val context: Context) {
     }
 
     destFile.absolutePath
+  }
+
+  /**
+   * Saves a chart screenshot with higher detail than diary photos:
+   * EXIF orientation corrected, long side <= 2200 px, JPEG starting at quality 90
+   * stepped down until file size is strictly under 4.5 MB.
+   */
+  suspend fun saveChartScreenshot(
+    sourceUri: Uri,
+    photoId: String,
+    isPendingReplacement: Boolean = false,
+  ): String = withContext(Dispatchers.IO) {
+    val resolver = context.contentResolver
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val boundsStream = resolver.openInputStream(sourceUri)
+      ?: throw IllegalArgumentException("Cannot open photo stream")
+    boundsStream.use { stream ->
+      BitmapFactory.decodeStream(stream, null, bounds)
+    }
+
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+      throw IllegalArgumentException("Invalid image dimensions")
+    }
+
+    val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, CHART_MAX_DIMENSION)
+    val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val sampledBitmap = resolver.openInputStream(sourceUri)?.use { stream ->
+      BitmapFactory.decodeStream(stream, null, decodeOptions)
+    } ?: throw IllegalArgumentException("Cannot decode photo")
+
+    val orientation = runCatching {
+      resolver.openInputStream(sourceUri)?.use { stream ->
+        ExifInterface(stream).getAttributeInt(
+          ExifInterface.TAG_ORIENTATION,
+          ExifInterface.ORIENTATION_NORMAL,
+        )
+      }
+    }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+
+    val orientedBitmap = applyExifOrientation(sampledBitmap, orientation)
+    if (orientedBitmap !== sampledBitmap) {
+      sampledBitmap.recycle()
+    }
+
+    var finalBitmap = scaleDownIfNeeded(orientedBitmap, CHART_MAX_DIMENSION)
+    if (finalBitmap !== orientedBitmap) {
+      orientedBitmap.recycle()
+    }
+
+    val destFile = if (isPendingReplacement) {
+      File(
+        tradePhotosDir,
+        "${photoId}_pending_${UUID.randomUUID().toString().replace("-", "").take(8)}.jpg",
+      )
+    } else {
+      localTradePhotoFile(photoId)
+    }
+    val tempFile = File(tradePhotosDir, "${destFile.name}.tmp")
+
+    try {
+      val compressedBytes = compressChartToUnderLimit(finalBitmap)
+      if (compressedBytes.size > CHART_MAX_BYTES) {
+        val fallbackBitmap = scaleDownIfNeeded(finalBitmap, CHART_FALLBACK_DIMENSION)
+        if (fallbackBitmap !== finalBitmap) {
+          finalBitmap.recycle()
+          finalBitmap = fallbackBitmap
+        }
+      }
+      val finalBytes = if (compressedBytes.size <= CHART_MAX_BYTES) {
+        compressedBytes
+      } else {
+        compressChartToUnderLimit(finalBitmap)
+      }
+      FileOutputStream(tempFile).use { out ->
+        out.write(finalBytes)
+        out.fd.sync()
+      }
+      if (destFile.exists()) {
+        destFile.delete()
+      }
+      if (!tempFile.renameTo(destFile)) {
+        tempFile.copyTo(destFile, overwrite = true)
+        tempFile.delete()
+      }
+      destFile.absolutePath
+    } catch (e: Exception) {
+      runCatching { tempFile.delete() }
+      throw e
+    } finally {
+      finalBitmap.recycle()
+    }
+  }
+
+  suspend fun promotePendingTradePhoto(photoId: String, currentPath: String): String =
+    withContext(Dispatchers.IO) {
+      val canonical = localTradePhotoFile(photoId)
+      if (currentPath == canonical.absolutePath) return@withContext currentPath
+      val pendingFile = File(currentPath)
+      if (!pendingFile.exists() || pendingFile.length() <= 0L) {
+        return@withContext currentPath
+      }
+      if (canonical.exists()) {
+        canonical.delete()
+      }
+      if (!pendingFile.renameTo(canonical)) {
+        pendingFile.copyTo(canonical, overwrite = true)
+        pendingFile.delete()
+      }
+      canonical.absolutePath
+    }
+
+  private fun compressChartToUnderLimit(bitmap: Bitmap): ByteArray {
+    val stream = ByteArrayOutputStream()
+    var lastBytes = ByteArray(0)
+    for (quality in CHART_QUALITY_STEPS) {
+      stream.reset()
+      if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)) {
+        throw IllegalStateException("Failed to compress chart JPEG")
+      }
+      lastBytes = stream.toByteArray()
+      if (lastBytes.size <= CHART_MAX_BYTES) {
+        return lastBytes
+      }
+    }
+    return lastBytes
   }
 
   suspend fun encodePhotoForCaption(filePath: String): String? = withContext(Dispatchers.IO) {
@@ -222,6 +377,10 @@ class PhotoStorageManager(private val context: Context) {
   private companion object {
     const val MAX_DIMENSION = 1600
     const val JPEG_QUALITY = 85
+    const val CHART_MAX_DIMENSION = 2200
+    const val CHART_FALLBACK_DIMENSION = 1600
+    const val CHART_MAX_BYTES = 4_500_000
+    val CHART_QUALITY_STEPS = intArrayOf(90, 85, 80, 75, 70, 65, 60, 55, 50, 40, 30)
     const val CAPTION_MAX_DIMENSION = 1024
     const val CAPTION_JPEG_QUALITY = 80
     const val CAPTION_FALLBACK_QUALITY = 65

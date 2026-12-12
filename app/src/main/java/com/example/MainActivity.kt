@@ -54,7 +54,11 @@ class MainActivity : FragmentActivity() {
     val photoStorage = PhotoStorageManager(applicationContext)
     val sessionStore = SessionStore(applicationContext)
     val tradeRepository = TradeRepository(
+      database = database,
       tradeDao = database.tradeDao(),
+      tradeObservationDao = database.tradeObservationDao(),
+      observationFieldDefDao = database.observationFieldDefDao(),
+      tradePhotoDao = database.tradePhotoDao(),
       sessionStore = sessionStore,
     )
     val authRepository = SupabaseAuthRepository(sessionStore)
@@ -116,6 +120,7 @@ class MainActivity : FragmentActivity() {
       this,
       TradeViewModel.Factory.create(
         repository = tradeRepository,
+        photoStorage = photoStorage,
         moshi = authRepository.moshi,
         onTradesChanged = viewModel::triggerSilentSyncIfSignedIn,
       ),
