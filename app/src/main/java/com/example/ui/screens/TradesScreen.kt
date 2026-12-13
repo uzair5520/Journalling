@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +59,7 @@ import com.example.model.TradeCalculator
 import com.example.model.TradeDirection
 import com.example.model.TradeOutcome
 import com.example.model.TradeSessionClassifier
+import com.example.ui.components.gradeBadgeColors
 import com.example.ui.theme.LocalTradeColors
 import java.math.BigDecimal
 
@@ -335,6 +337,12 @@ private fun TradeCard(
   val sessionLabel = trade.session?.let { stringResource(it.labelRes) }
     ?: stringResource(R.string.trade_session_off)
 
+  val cardBorder = when (trade.outcome) {
+    TradeOutcome.WIN -> BorderStroke(1.dp, tradeColors.profit.copy(alpha = 0.38f))
+    TradeOutcome.LOSS -> BorderStroke(1.dp, tradeColors.loss.copy(alpha = 0.38f))
+    TradeOutcome.BREAKEVEN, null -> null
+  }
+
   Card(
     modifier = Modifier
       .fillMaxWidth()
@@ -343,6 +351,7 @@ private fun TradeCard(
     colors = CardDefaults.cardColors(
       containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ),
+    border = cardBorder,
     shape = MaterialTheme.shapes.medium,
   ) {
     Column(
@@ -493,8 +502,25 @@ private fun TradeCard(
           ) {
             Text(
               text = stringResource(outcome.labelRes),
-              style = MaterialTheme.typography.labelSmall,
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
               color = outcomeColor,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+          }
+        }
+
+        val grade = trade.tradeGrade
+        if (grade != null) {
+          val (gradeBg, gradeFg) = gradeBadgeColors(grade)
+          Surface(
+            color = gradeBg,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.testTag("trade_card_grade_${trade.id}"),
+          ) {
+            Text(
+              text = stringResource(R.string.trade_grade_badge, grade.name),
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = gradeFg,
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             )
           }

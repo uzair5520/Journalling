@@ -6,12 +6,15 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.model.AssetClass
 import com.example.model.KARACHI_ZONE_ID
+import com.example.model.PlanFollowed
 import com.example.model.Trade
 import com.example.model.TradeCalculator
 import com.example.model.TradeDirection
+import com.example.model.TradeGrade
 import com.example.model.TradeOutcome
 import com.example.model.TradeStatus
 import com.example.model.TradingSession
+import com.example.model.WouldRetake
 import org.json.JSONArray
 import java.math.BigDecimal
 
@@ -93,14 +96,26 @@ data class TradeEntity(
   val returnPct: String? = null,
   @ColumnInfo(name = "outcome")
   val outcome: String? = null,
+  @ColumnInfo(name = "outcome_manual")
+  val outcomeManual: Boolean = false,
   @ColumnInfo(name = "pnl_is_manual")
   val pnlIsManual: Boolean = false,
   @ColumnInfo(name = "pre_trade_emotion")
   val preTradeEmotion: String? = null,
+  @ColumnInfo(name = "during_trade_emotion")
+  val duringTradeEmotion: String = "",
   @ColumnInfo(name = "confidence")
   val confidence: Int? = null,
   @ColumnInfo(name = "patience")
   val patience: Int? = null,
+  @ColumnInfo(name = "focus")
+  val focus: Int? = null,
+  @ColumnInfo(name = "stress")
+  val stress: Int? = null,
+  @ColumnInfo(name = "energy")
+  val energy: Int? = null,
+  @ColumnInfo(name = "emotional_trigger")
+  val emotionalTrigger: String = "",
   @ColumnInfo(name = "plan_confirmed")
   val planConfirmed: Boolean = false,
   @ColumnInfo(name = "market_prep_done")
@@ -129,12 +144,32 @@ data class TradeEntity(
   val dailyRiskLimitStatus: String? = null,
   @ColumnInfo(name = "post_trade_emotion")
   val postTradeEmotion: String? = null,
+  @ColumnInfo(name = "plan_followed")
+  val planFollowed: String? = null,
+  @ColumnInfo(name = "would_retake")
+  val wouldRetake: String? = null,
+  @ColumnInfo(name = "trade_grade")
+  val tradeGrade: String? = null,
+  @ColumnInfo(name = "overall_review")
+  val overallReview: String = "",
   @ColumnInfo(name = "did_well")
   val didWell: String? = null,
+  @ColumnInfo(name = "would_change")
+  val wouldChange: String = "",
   @ColumnInfo(name = "mistakes_root_cause")
   val mistakesRootCause: String? = null,
   @ColumnInfo(name = "lessons_next_action")
   val lessonsNextAction: String? = null,
+  @ColumnInfo(name = "setup_quality")
+  val setupQuality: Int? = null,
+  @ColumnInfo(name = "order_flow_confidence")
+  val orderFlowConfidence: Int? = null,
+  @ColumnInfo(name = "execution_quality")
+  val executionQuality: Int? = null,
+  @ColumnInfo(name = "discipline")
+  val discipline: Int? = null,
+  @ColumnInfo(name = "scorecard_comments")
+  val scorecardComments: String = "",
 )
 
 object TradeMistakesCodec {
@@ -196,10 +231,16 @@ fun TradeEntity.toDomain(): Trade = Trade(
   realisedR = TradeCalculator.parseDecimal(realisedR),
   returnPct = TradeCalculator.parseDecimal(returnPct),
   outcome = TradeOutcome.fromWire(outcome),
+  outcomeManual = outcomeManual,
   pnlIsManual = pnlIsManual,
   preTradeEmotion = preTradeEmotion,
+  duringTradeEmotion = duringTradeEmotion,
   confidence = confidence?.coerceIn(1, 10),
   patience = patience?.coerceIn(1, 10),
+  focus = focus?.coerceIn(1, 10),
+  stress = stress?.coerceIn(1, 10),
+  energy = energy?.coerceIn(1, 10),
+  emotionalTrigger = emotionalTrigger,
   planConfirmed = planConfirmed,
   marketPrepDone = marketPrepDone,
   setupValid = setupValid,
@@ -214,9 +255,19 @@ fun TradeEntity.toDomain(): Trade = Trade(
   mistakeImpact = TradeCalculator.parseDecimal(mistakeImpact),
   dailyRiskLimitStatus = dailyRiskLimitStatus,
   postTradeEmotion = postTradeEmotion,
+  planFollowed = PlanFollowed.fromWire(planFollowed),
+  wouldRetake = WouldRetake.fromWire(wouldRetake),
+  tradeGrade = TradeGrade.fromWire(tradeGrade),
+  overallReview = overallReview,
   didWell = didWell,
+  wouldChange = wouldChange,
   mistakesRootCause = mistakesRootCause,
   lessonsNextAction = lessonsNextAction,
+  setupQuality = setupQuality?.coerceIn(0, 10),
+  orderFlowConfidence = orderFlowConfidence?.coerceIn(0, 10),
+  executionQuality = executionQuality?.coerceIn(0, 10),
+  discipline = discipline?.coerceIn(0, 10),
+  scorecardComments = scorecardComments,
 )
 
 fun Trade.toEntity(): TradeEntity = TradeEntity(
@@ -254,10 +305,16 @@ fun Trade.toEntity(): TradeEntity = TradeEntity(
   realisedR = TradeCalculator.normalizeForStorage(realisedR),
   returnPct = TradeCalculator.normalizeForStorage(returnPct),
   outcome = outcome?.name,
+  outcomeManual = outcomeManual,
   pnlIsManual = pnlIsManual,
   preTradeEmotion = preTradeEmotion?.trim()?.ifEmpty { null },
+  duringTradeEmotion = duringTradeEmotion.trim(),
   confidence = confidence?.coerceIn(1, 10),
   patience = patience?.coerceIn(1, 10),
+  focus = focus?.coerceIn(1, 10),
+  stress = stress?.coerceIn(1, 10),
+  energy = energy?.coerceIn(1, 10),
+  emotionalTrigger = emotionalTrigger.trim(),
   planConfirmed = planConfirmed,
   marketPrepDone = marketPrepDone,
   setupValid = setupValid,
@@ -272,7 +329,17 @@ fun Trade.toEntity(): TradeEntity = TradeEntity(
   mistakeImpact = TradeCalculator.normalizeForStorage(mistakeImpact),
   dailyRiskLimitStatus = dailyRiskLimitStatus?.trim()?.ifEmpty { null },
   postTradeEmotion = postTradeEmotion?.trim()?.ifEmpty { null },
+  planFollowed = planFollowed?.name,
+  wouldRetake = wouldRetake?.name,
+  tradeGrade = tradeGrade?.name,
+  overallReview = overallReview.trim(),
   didWell = didWell?.trim()?.ifEmpty { null },
+  wouldChange = wouldChange.trim(),
   mistakesRootCause = mistakesRootCause?.trim()?.ifEmpty { null },
   lessonsNextAction = lessonsNextAction?.trim()?.ifEmpty { null },
+  setupQuality = setupQuality?.coerceIn(0, 10),
+  orderFlowConfidence = orderFlowConfidence?.coerceIn(0, 10),
+  executionQuality = executionQuality?.coerceIn(0, 10),
+  discipline = discipline?.coerceIn(0, 10),
+  scorecardComments = scorecardComments.trim(),
 )

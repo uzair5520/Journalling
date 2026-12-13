@@ -2,11 +2,14 @@ package com.example.data.remote
 
 import com.example.model.AssetClass
 import com.example.model.KARACHI_ZONE_ID
+import com.example.model.PlanFollowed
 import com.example.model.Trade
 import com.example.model.TradeDirection
+import com.example.model.TradeGrade
 import com.example.model.TradeOutcome
 import com.example.model.TradeStatus
 import com.example.model.TradingSession
+import com.example.model.WouldRetake
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.JsonDataException
 import com.squareup.moshi.JsonReader
@@ -26,10 +29,13 @@ private const val TRADES_SELECT_COLUMNS =
     "broker,asset_class,direction,session,in_kill_zone,status,strategy,setup,entry_price," +
     "exit_price,stop_loss,take_profit,size,point_value,entry_time_millis,exit_time_millis," +
     "fees,slippage,account_size,gross_pnl,net_pnl,initial_risk,planned_rr,realised_r," +
-    "return_pct,outcome,pnl_is_manual,pre_trade_emotion,confidence,patience,plan_confirmed," +
+    "return_pct,outcome,outcome_manual,pnl_is_manual,pre_trade_emotion,during_trade_emotion," +
+    "confidence,patience,focus,stress,energy,emotional_trigger,plan_confirmed," +
     "market_prep_done,setup_valid,sizing_discipline,sl_adherence,rule_violation,fomo," +
     "revenge_trading,overtrading,execution_notes,mistakes,mistake_impact," +
-    "daily_risk_limit_status,post_trade_emotion,did_well,mistakes_root_cause,lessons_next_action"
+    "daily_risk_limit_status,post_trade_emotion,plan_followed,would_retake,trade_grade," +
+    "overall_review,did_well,would_change,mistakes_root_cause,lessons_next_action," +
+    "setup_quality,order_flow_confidence,execution_quality,discipline,scorecard_comments"
 
 interface SupabaseTradesApi {
   @GET("rest/v1/trades")
@@ -91,10 +97,16 @@ data class RemoteTradeDto(
   val realised_r: BigDecimal? = null,
   val return_pct: BigDecimal? = null,
   val outcome: String? = null,
+  val outcome_manual: Boolean? = false,
   val pnl_is_manual: Boolean? = false,
   val pre_trade_emotion: String? = null,
+  val during_trade_emotion: String? = "",
   val confidence: Int? = null,
   val patience: Int? = null,
+  val focus: Int? = null,
+  val stress: Int? = null,
+  val energy: Int? = null,
+  val emotional_trigger: String? = "",
   val plan_confirmed: Boolean? = false,
   val market_prep_done: Boolean? = false,
   val setup_valid: Boolean? = false,
@@ -109,15 +121,26 @@ data class RemoteTradeDto(
   val mistake_impact: BigDecimal? = null,
   val daily_risk_limit_status: String? = null,
   val post_trade_emotion: String? = null,
+  val plan_followed: String? = null,
+  val would_retake: String? = null,
+  val trade_grade: String? = null,
+  val overall_review: String? = "",
   val did_well: String? = null,
+  val would_change: String? = "",
   val mistakes_root_cause: String? = null,
   val lessons_next_action: String? = null,
+  val setup_quality: Int? = null,
+  val order_flow_confidence: Int? = null,
+  val execution_quality: Int? = null,
+  val discipline: Int? = null,
+  val scorecard_comments: String? = "",
 )
 
 /**
  * Explicit adapter for PostgREST /rest/v1/trades:
- * - Always writes all 56 keys (including nulls) so batch upserts have matching object keys
- *   and cleared nullable columns overwrite remote values.
+ * - Always writes all 72 keys (including nulls for nullable columns, explicit defaults for NOT NULL
+ *   text/boolean columns) so batch upserts have matching object keys and cleared nullable columns
+ *   overwrite remote values.
  * - Parses numeric/string tokens into [BigDecimal] losslessly without Double rounding.
  * - Parses mistakes from either a JSON array or a JSON-encoded array string.
  */
@@ -179,6 +202,22 @@ object RemoteTradeDtoJsonAdapter : JsonAdapter<RemoteTradeDto>() {
     "did_well",
     "mistakes_root_cause",
     "lessons_next_action",
+    "outcome_manual",
+    "plan_followed",
+    "would_retake",
+    "trade_grade",
+    "overall_review",
+    "setup_quality",
+    "order_flow_confidence",
+    "execution_quality",
+    "discipline",
+    "scorecard_comments",
+    "during_trade_emotion",
+    "focus",
+    "stress",
+    "energy",
+    "emotional_trigger",
+    "would_change",
   )
 
   override fun fromJson(reader: JsonReader): RemoteTradeDto {
@@ -238,6 +277,22 @@ object RemoteTradeDtoJsonAdapter : JsonAdapter<RemoteTradeDto>() {
     var didWell: String? = null
     var mistakesRootCause: String? = null
     var lessonsNextAction: String? = null
+    var outcomeManual: Boolean? = false
+    var planFollowed: String? = null
+    var wouldRetake: String? = null
+    var tradeGrade: String? = null
+    var overallReview = ""
+    var setupQuality: Int? = null
+    var orderFlowConfidence: Int? = null
+    var executionQuality: Int? = null
+    var discipline: Int? = null
+    var scorecardComments = ""
+    var duringTradeEmotion = ""
+    var focus: Int? = null
+    var stress: Int? = null
+    var energy: Int? = null
+    var emotionalTrigger = ""
+    var wouldChange = ""
 
     reader.beginObject()
     while (reader.hasNext()) {
@@ -298,6 +353,22 @@ object RemoteTradeDtoJsonAdapter : JsonAdapter<RemoteTradeDto>() {
         53 -> didWell = reader.nextNullableString()
         54 -> mistakesRootCause = reader.nextNullableString()
         55 -> lessonsNextAction = reader.nextNullableString()
+        56 -> outcomeManual = reader.nextNullableBoolean()
+        57 -> planFollowed = reader.nextNullableString()
+        58 -> wouldRetake = reader.nextNullableString()
+        59 -> tradeGrade = reader.nextNullableString()
+        60 -> overallReview = reader.nextNullableString().orEmpty()
+        61 -> setupQuality = reader.nextNullableInt()
+        62 -> orderFlowConfidence = reader.nextNullableInt()
+        63 -> executionQuality = reader.nextNullableInt()
+        64 -> discipline = reader.nextNullableInt()
+        65 -> scorecardComments = reader.nextNullableString().orEmpty()
+        66 -> duringTradeEmotion = reader.nextNullableString().orEmpty()
+        67 -> focus = reader.nextNullableInt()
+        68 -> stress = reader.nextNullableInt()
+        69 -> energy = reader.nextNullableInt()
+        70 -> emotionalTrigger = reader.nextNullableString().orEmpty()
+        71 -> wouldChange = reader.nextNullableString().orEmpty()
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -363,6 +434,22 @@ object RemoteTradeDtoJsonAdapter : JsonAdapter<RemoteTradeDto>() {
       did_well = didWell,
       mistakes_root_cause = mistakesRootCause,
       lessons_next_action = lessonsNextAction,
+      outcome_manual = outcomeManual,
+      plan_followed = planFollowed,
+      would_retake = wouldRetake,
+      trade_grade = tradeGrade,
+      overall_review = overallReview,
+      setup_quality = setupQuality,
+      order_flow_confidence = orderFlowConfidence,
+      execution_quality = executionQuality,
+      discipline = discipline,
+      scorecard_comments = scorecardComments,
+      during_trade_emotion = duringTradeEmotion,
+      focus = focus,
+      stress = stress,
+      energy = energy,
+      emotional_trigger = emotionalTrigger,
+      would_change = wouldChange,
     )
   }
 
@@ -437,6 +524,22 @@ object RemoteTradeDtoJsonAdapter : JsonAdapter<RemoteTradeDto>() {
       writer.name("did_well").value(value.did_well)
       writer.name("mistakes_root_cause").value(value.mistakes_root_cause)
       writer.name("lessons_next_action").value(value.lessons_next_action)
+      writer.name("outcome_manual").value(value.outcome_manual ?: false)
+      writer.name("plan_followed").value(value.plan_followed)
+      writer.name("would_retake").value(value.would_retake)
+      writer.name("trade_grade").value(value.trade_grade)
+      writer.name("overall_review").value(value.overall_review ?: "")
+      writer.name("setup_quality").value(value.setup_quality)
+      writer.name("order_flow_confidence").value(value.order_flow_confidence)
+      writer.name("execution_quality").value(value.execution_quality)
+      writer.name("discipline").value(value.discipline)
+      writer.name("scorecard_comments").value(value.scorecard_comments ?: "")
+      writer.name("during_trade_emotion").value(value.during_trade_emotion ?: "")
+      writer.name("focus").value(value.focus)
+      writer.name("stress").value(value.stress)
+      writer.name("energy").value(value.energy)
+      writer.name("emotional_trigger").value(value.emotional_trigger ?: "")
+      writer.name("would_change").value(value.would_change ?: "")
       writer.endObject()
     } finally {
       writer.serializeNulls = previousSerializeNulls
@@ -579,10 +682,16 @@ fun RemoteTradeDto.toDomain(): Trade = Trade(
   realisedR = realised_r,
   returnPct = return_pct,
   outcome = TradeOutcome.fromWire(outcome),
+  outcomeManual = outcome_manual ?: false,
   pnlIsManual = pnl_is_manual ?: false,
   preTradeEmotion = pre_trade_emotion,
+  duringTradeEmotion = during_trade_emotion.orEmpty(),
   confidence = confidence?.coerceIn(1, 10),
   patience = patience?.coerceIn(1, 10),
+  focus = focus?.coerceIn(1, 10),
+  stress = stress?.coerceIn(1, 10),
+  energy = energy?.coerceIn(1, 10),
+  emotionalTrigger = emotional_trigger.orEmpty(),
   planConfirmed = plan_confirmed ?: false,
   marketPrepDone = market_prep_done ?: false,
   setupValid = setup_valid ?: false,
@@ -597,9 +706,19 @@ fun RemoteTradeDto.toDomain(): Trade = Trade(
   mistakeImpact = mistake_impact,
   dailyRiskLimitStatus = daily_risk_limit_status,
   postTradeEmotion = post_trade_emotion,
+  planFollowed = PlanFollowed.fromWire(plan_followed),
+  wouldRetake = WouldRetake.fromWire(would_retake),
+  tradeGrade = TradeGrade.fromWire(trade_grade),
+  overallReview = overall_review.orEmpty(),
   didWell = did_well,
+  wouldChange = would_change.orEmpty(),
   mistakesRootCause = mistakes_root_cause,
   lessonsNextAction = lessons_next_action,
+  setupQuality = setup_quality?.coerceIn(0, 10),
+  orderFlowConfidence = order_flow_confidence?.coerceIn(0, 10),
+  executionQuality = execution_quality?.coerceIn(0, 10),
+  discipline = discipline?.coerceIn(0, 10),
+  scorecardComments = scorecard_comments.orEmpty(),
 )
 
 fun Trade.toRemoteDto(userId: String): RemoteTradeDto = RemoteTradeDto(
@@ -638,10 +757,16 @@ fun Trade.toRemoteDto(userId: String): RemoteTradeDto = RemoteTradeDto(
   realised_r = realisedR,
   return_pct = returnPct,
   outcome = outcome?.name,
+  outcome_manual = outcomeManual,
   pnl_is_manual = pnlIsManual,
   pre_trade_emotion = preTradeEmotion?.trim()?.ifEmpty { null },
+  during_trade_emotion = duringTradeEmotion.trim(),
   confidence = confidence?.coerceIn(1, 10),
   patience = patience?.coerceIn(1, 10),
+  focus = focus?.coerceIn(1, 10),
+  stress = stress?.coerceIn(1, 10),
+  energy = energy?.coerceIn(1, 10),
+  emotional_trigger = emotionalTrigger.trim(),
   plan_confirmed = planConfirmed,
   market_prep_done = marketPrepDone,
   setup_valid = setupValid,
@@ -656,7 +781,17 @@ fun Trade.toRemoteDto(userId: String): RemoteTradeDto = RemoteTradeDto(
   mistake_impact = mistakeImpact,
   daily_risk_limit_status = dailyRiskLimitStatus?.trim()?.ifEmpty { null },
   post_trade_emotion = postTradeEmotion?.trim()?.ifEmpty { null },
+  plan_followed = planFollowed?.name,
+  would_retake = wouldRetake?.name,
+  trade_grade = tradeGrade?.name,
+  overall_review = overallReview.trim(),
   did_well = didWell?.trim()?.ifEmpty { null },
+  would_change = wouldChange.trim(),
   mistakes_root_cause = mistakesRootCause?.trim()?.ifEmpty { null },
   lessons_next_action = lessonsNextAction?.trim()?.ifEmpty { null },
+  setup_quality = setupQuality?.coerceIn(0, 10),
+  order_flow_confidence = orderFlowConfidence?.coerceIn(0, 10),
+  execution_quality = executionQuality?.coerceIn(0, 10),
+  discipline = discipline?.coerceIn(0, 10),
+  scorecard_comments = scorecardComments.trim(),
 )

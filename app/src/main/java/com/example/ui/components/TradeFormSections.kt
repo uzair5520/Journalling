@@ -32,8 +32,10 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +46,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -51,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,10 +73,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AssetClass
+import com.example.model.STANDARD_TRADE_EMOTIONS
 import com.example.model.STANDARD_TRADE_MISTAKES
 import com.example.model.TradeCalculator
 import com.example.model.TradeComputedMetrics
 import com.example.model.TradeDirection
+import com.example.model.TradeEmotionCodec
+import com.example.model.TradeEmotionSlot
 import com.example.model.TradeOutcome
 import com.example.model.TradeSessionClassifier
 import com.example.model.TradeStatus
@@ -808,22 +815,49 @@ private fun MetricPairRow(
 fun TradePsychologySectionContent(
   state: TradePsychSectionState,
   formResetKey: Any,
+  onToggleEmotion: (TradeEmotionSlot, String) -> Unit,
+  onAddCustomEmotion: (TradeEmotionSlot, String) -> Unit,
   onUpdate: ((TradeFormState) -> TradeFormState) -> Unit,
 ) {
-  DebouncedOutlinedTextField(
-    value = state.preTradeEmotion,
-    onCommit = { v -> onUpdate { it.copy(preTradeEmotion = v) } },
-    resetKey = formResetKey,
-    label = { Text(text = stringResource(R.string.trade_field_pre_emotion)) },
-    singleLine = true,
-    modifier = Modifier
-      .fillMaxWidth()
-      .testTag("trade_pre_emotion_input"),
+  val tradeColors = LocalTradeColors.current
+
+  Text(
+    text = stringResource(R.string.trade_emotions_group_label),
+    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+    color = MaterialTheme.colorScheme.onSurface,
   )
+
+  EmotionChipSelectorGroup(
+    label = stringResource(R.string.trade_emotion_before),
+    rawValue = state.preTradeEmotion,
+    slot = TradeEmotionSlot.BEFORE,
+    onToggleEmotion = onToggleEmotion,
+    onAddCustomEmotion = onAddCustomEmotion,
+  )
+
+  EmotionChipSelectorGroup(
+    label = stringResource(R.string.trade_emotion_during),
+    rawValue = state.duringTradeEmotion,
+    slot = TradeEmotionSlot.DURING,
+    onToggleEmotion = onToggleEmotion,
+    onAddCustomEmotion = onAddCustomEmotion,
+  )
+
+  EmotionChipSelectorGroup(
+    label = stringResource(R.string.trade_emotion_after),
+    rawValue = state.postTradeEmotion,
+    slot = TradeEmotionSlot.AFTER,
+    onToggleEmotion = onToggleEmotion,
+    onAddCustomEmotion = onAddCustomEmotion,
+  )
+
+  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
   RatingSliderRow(
     label = stringResource(R.string.trade_field_confidence),
     value = state.confidence,
+    minValue = 1,
+    maxValue = 10,
     onValueChange = { score -> onUpdate { it.copy(confidence = score) } },
     onClear = { onUpdate { it.copy(confidence = null) } },
     sliderTestTag = "trade_confidence_slider",
@@ -833,72 +867,182 @@ fun TradePsychologySectionContent(
   RatingSliderRow(
     label = stringResource(R.string.trade_field_patience),
     value = state.patience,
+    minValue = 1,
+    maxValue = 10,
     onValueChange = { score -> onUpdate { it.copy(patience = score) } },
     onClear = { onUpdate { it.copy(patience = null) } },
     sliderTestTag = "trade_patience_slider",
     clearCd = stringResource(R.string.trade_clear_patience_cd),
   )
 
+  RatingSliderRow(
+    label = stringResource(R.string.trade_field_focus),
+    value = state.focus,
+    minValue = 1,
+    maxValue = 10,
+    onValueChange = { score -> onUpdate { it.copy(focus = score) } },
+    onClear = { onUpdate { it.copy(focus = null) } },
+    sliderTestTag = "trade_focus_slider",
+    clearCd = stringResource(R.string.trade_clear_focus_cd),
+  )
+
+  RatingSliderRow(
+    label = stringResource(R.string.trade_field_stress),
+    value = state.stress,
+    minValue = 1,
+    maxValue = 10,
+    onValueChange = { score -> onUpdate { it.copy(stress = score) } },
+    onClear = { onUpdate { it.copy(stress = null) } },
+    sliderTestTag = "trade_stress_slider",
+    clearCd = stringResource(R.string.trade_clear_stress_cd),
+  )
+
+  RatingSliderRow(
+    label = stringResource(R.string.trade_field_energy),
+    value = state.energy,
+    minValue = 1,
+    maxValue = 10,
+    onValueChange = { score -> onUpdate { it.copy(energy = score) } },
+    onClear = { onUpdate { it.copy(energy = null) } },
+    sliderTestTag = "trade_energy_slider",
+    clearCd = stringResource(R.string.trade_clear_energy_cd),
+  )
+
+  DebouncedOutlinedTextField(
+    value = state.emotionalTrigger,
+    onCommit = { v -> onUpdate { it.copy(emotionalTrigger = v) } },
+    resetKey = formResetKey,
+    label = { Text(text = stringResource(R.string.trade_field_emotional_trigger)) },
+    singleLine = true,
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("trade_emotional_trigger_input"),
+  )
+
+  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+  val checklistSummary = state.checklistSummary
+  val counterContainer = when {
+    checklistSummary.violationCount > 0 -> tradeColors.lossContainer
+    checklistSummary.keptCount > 0 -> tradeColors.profitContainer
+    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+  }
+  val counterColor = when {
+    checklistSummary.violationCount > 0 -> tradeColors.loss
+    checklistSummary.keptCount > 0 -> tradeColors.profit
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+  }
+
+  Surface(
+    color = counterContainer,
+    shape = MaterialTheme.shapes.small,
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("trade_checklist_counter"),
+  ) {
+    Text(
+      text = stringResource(
+        R.string.trade_checklist_counter,
+        checklistSummary.keptCount,
+        checklistSummary.totalPositiveCount,
+        checklistSummary.violationCount,
+      ),
+      style = MaterialTheme.typography.labelLarge.copy(
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
+      ),
+      color = counterColor,
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+  }
+
   Text(
-    text = stringResource(R.string.trade_discipline_group_label),
-    style = MaterialTheme.typography.labelMedium,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    text = stringResource(R.string.trade_prep_group_label),
+    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+    color = tradeColors.profit,
   )
 
   Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
     TradeCheckboxRow(
       label = stringResource(R.string.trade_check_plan_confirmed),
       checked = state.planConfirmed,
+      accentColor = tradeColors.profit,
       onCheckedChange = { c -> onUpdate { it.copy(planConfirmed = c) } },
+      testTag = "trade_check_plan_confirmed",
     )
     TradeCheckboxRow(
       label = stringResource(R.string.trade_check_market_prep),
       checked = state.marketPrepDone,
+      accentColor = tradeColors.profit,
       onCheckedChange = { c -> onUpdate { it.copy(marketPrepDone = c) } },
+      testTag = "trade_check_market_prep",
     )
     TradeCheckboxRow(
       label = stringResource(R.string.trade_check_setup_valid),
       checked = state.setupValid,
+      accentColor = tradeColors.profit,
       onCheckedChange = { c -> onUpdate { it.copy(setupValid = c) } },
-    )
-    TradeCheckboxRow(
-      label = stringResource(R.string.trade_check_sizing_discipline),
-      checked = state.sizingDiscipline,
-      onCheckedChange = { c -> onUpdate { it.copy(sizingDiscipline = c) } },
-    )
-    TradeCheckboxRow(
-      label = stringResource(R.string.trade_check_sl_adherence),
-      checked = state.slAdherence,
-      onCheckedChange = { c -> onUpdate { it.copy(slAdherence = c) } },
+      testTag = "trade_check_setup_valid",
     )
   }
 
   Text(
-    text = stringResource(R.string.trade_flags_group_label),
-    style = MaterialTheme.typography.labelMedium,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    text = stringResource(R.string.trade_discipline_only_group_label),
+    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+    color = tradeColors.profit,
+  )
+
+  Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+    TradeCheckboxRow(
+      label = stringResource(R.string.trade_check_sizing_discipline),
+      checked = state.sizingDiscipline,
+      accentColor = tradeColors.profit,
+      onCheckedChange = { c -> onUpdate { it.copy(sizingDiscipline = c) } },
+      testTag = "trade_check_sizing_discipline",
+    )
+    TradeCheckboxRow(
+      label = stringResource(R.string.trade_check_sl_adherence),
+      checked = state.slAdherence,
+      accentColor = tradeColors.profit,
+      onCheckedChange = { c -> onUpdate { it.copy(slAdherence = c) } },
+      testTag = "trade_check_sl_adherence",
+    )
+  }
+
+  Text(
+    text = stringResource(R.string.trade_violations_group_label),
+    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+    color = tradeColors.loss,
   )
 
   Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
     TradeCheckboxRow(
       label = stringResource(R.string.trade_check_rule_violation),
       checked = state.ruleViolation,
+      accentColor = tradeColors.loss,
       onCheckedChange = { c -> onUpdate { it.copy(ruleViolation = c) } },
+      testTag = "trade_check_rule_violation",
     )
     TradeCheckboxRow(
       label = stringResource(R.string.trade_check_fomo),
       checked = state.fomo,
+      accentColor = tradeColors.loss,
       onCheckedChange = { c -> onUpdate { it.copy(fomo = c) } },
+      testTag = "trade_check_fomo",
     )
     TradeCheckboxRow(
       label = stringResource(R.string.trade_check_revenge),
       checked = state.revengeTrading,
+      accentColor = tradeColors.loss,
       onCheckedChange = { c -> onUpdate { it.copy(revengeTrading = c) } },
+      testTag = "trade_check_revenge",
     )
     TradeCheckboxRow(
       label = stringResource(R.string.trade_check_overtrading),
       checked = state.overtrading,
+      accentColor = tradeColors.loss,
       onCheckedChange = { c -> onUpdate { it.copy(overtrading = c) } },
+      testTag = "trade_check_overtrading",
     )
   }
 
@@ -912,6 +1056,137 @@ fun TradePsychologySectionContent(
       .heightIn(min = 104.dp)
       .testTag("trade_execution_notes_input"),
   )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EmotionChipSelectorGroup(
+  label: String,
+  rawValue: String,
+  slot: TradeEmotionSlot,
+  onToggleEmotion: (TradeEmotionSlot, String) -> Unit,
+  onAddCustomEmotion: (TradeEmotionSlot, String) -> Unit,
+) {
+  val selectedList = remember(rawValue) { TradeEmotionCodec.parse(rawValue) }
+  val customEmotions = remember(selectedList) {
+    selectedList.filter { selected ->
+      STANDARD_TRADE_EMOTIONS.none { it.equals(selected, ignoreCase = true) }
+    }
+  }
+  var showCustomInput by rememberSaveable(slot.name) { mutableStateOf(false) }
+  var customEmotionText by rememberSaveable(slot.name) { mutableStateOf("") }
+  val slotTag = slot.name.lowercase()
+
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      if (selectedList.isNotEmpty()) {
+        Text(
+          text = selectedList.size.toString(),
+          style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.SemiBold,
+            fontFeatureSettings = "tnum",
+          ),
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+    }
+
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      STANDARD_TRADE_EMOTIONS.forEach { emotion ->
+        val selected = selectedList.any { it.equals(emotion, ignoreCase = true) }
+        FilterChip(
+          selected = selected,
+          onClick = { onToggleEmotion(slot, emotion) },
+          label = { Text(text = emotion) },
+          modifier = Modifier.testTag("trade_emotion_${slotTag}_${emotion.lowercase()}"),
+        )
+      }
+      customEmotions.forEach { custom ->
+        FilterChip(
+          selected = true,
+          onClick = { onToggleEmotion(slot, custom) },
+          label = { Text(text = custom) },
+          trailingIcon = {
+            Icon(
+              imageVector = Icons.Outlined.Close,
+              contentDescription = stringResource(R.string.trade_emotion_remove_cd, custom),
+              modifier = Modifier.size(16.dp),
+            )
+          },
+          modifier = Modifier.testTag("trade_emotion_${slotTag}_custom_${custom.lowercase()}"),
+        )
+      }
+      FilterChip(
+        selected = showCustomInput,
+        onClick = { showCustomInput = !showCustomInput },
+        leadingIcon = {
+          Icon(
+            imageVector = Icons.Outlined.Add,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+          )
+        },
+        label = { Text(text = stringResource(R.string.trade_emotion_add_custom)) },
+        modifier = Modifier.testTag("trade_emotion_${slotTag}_add_custom_toggle"),
+      )
+    }
+
+    if (showCustomInput) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        OutlinedTextField(
+          value = customEmotionText,
+          onValueChange = { customEmotionText = it },
+          label = { Text(text = stringResource(R.string.trade_emotion_custom_hint)) },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Words,
+            imeAction = ImeAction.Done,
+          ),
+          keyboardActions = KeyboardActions(
+            onDone = {
+              if (customEmotionText.isNotBlank()) {
+                onAddCustomEmotion(slot, customEmotionText)
+                customEmotionText = ""
+                showCustomInput = false
+              }
+            },
+          ),
+          modifier = Modifier
+            .weight(1f)
+            .testTag("trade_emotion_${slotTag}_custom_input"),
+        )
+        OutlinedButton(
+          onClick = {
+            onAddCustomEmotion(slot, customEmotionText)
+            customEmotionText = ""
+            showCustomInput = false
+          },
+          enabled = customEmotionText.isNotBlank(),
+          modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("trade_emotion_${slotTag}_custom_add_button"),
+        ) {
+          Text(text = stringResource(R.string.trade_add_mistake_button))
+        }
+      }
+    }
+  }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1031,28 +1306,6 @@ fun TradeReviewSectionContent(
   )
 
   DebouncedOutlinedTextField(
-    value = state.postTradeEmotion,
-    onCommit = { v -> onUpdate { it.copy(postTradeEmotion = v) } },
-    resetKey = formResetKey,
-    label = { Text(text = stringResource(R.string.trade_field_post_emotion)) },
-    singleLine = true,
-    modifier = Modifier
-      .fillMaxWidth()
-      .testTag("trade_post_emotion_input"),
-  )
-
-  DebouncedOutlinedTextField(
-    value = state.didWell,
-    onCommit = { v -> onUpdate { it.copy(didWell = v) } },
-    resetKey = formResetKey,
-    label = { Text(text = stringResource(R.string.trade_field_did_well)) },
-    modifier = Modifier
-      .fillMaxWidth()
-      .heightIn(min = 96.dp)
-      .testTag("trade_did_well_input"),
-  )
-
-  DebouncedOutlinedTextField(
     value = state.mistakesRootCause,
     onCommit = { v -> onUpdate { it.copy(mistakesRootCause = v) } },
     resetKey = formResetKey,
@@ -1061,17 +1314,6 @@ fun TradeReviewSectionContent(
       .fillMaxWidth()
       .heightIn(min = 96.dp)
       .testTag("trade_root_cause_input"),
-  )
-
-  DebouncedOutlinedTextField(
-    value = state.lessonsNextAction,
-    onCommit = { v -> onUpdate { it.copy(lessonsNextAction = v) } },
-    resetKey = formResetKey,
-    label = { Text(text = stringResource(R.string.trade_field_lessons)) },
-    modifier = Modifier
-      .fillMaxWidth()
-      .heightIn(min = 96.dp)
-      .testTag("trade_lessons_input"),
   )
 }
 
@@ -1184,14 +1426,19 @@ private fun DateTimePickerRow(
 }
 
 @Composable
-private fun RatingSliderRow(
+internal fun RatingSliderRow(
   label: String,
   value: Int?,
+  minValue: Int = 1,
+  maxValue: Int = 10,
   onValueChange: (Int) -> Unit,
   onClear: () -> Unit,
   sliderTestTag: String,
   clearCd: String,
 ) {
+  val midpoint = (minValue + maxValue) / 2f
+  val steps = (maxValue - minValue - 1).coerceAtLeast(0)
+
   Column(modifier = Modifier.fillMaxWidth()) {
     Row(
       modifier = Modifier
@@ -1207,7 +1454,11 @@ private fun RatingSliderRow(
       )
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-          text = if (value != null) "$value/10" else TradeCalculator.MISSING_DISPLAY,
+          text = if (value != null) {
+            "$value/$maxValue"
+          } else {
+            stringResource(R.string.trade_rating_not_set)
+          },
           style = MaterialTheme.typography.labelLarge.copy(
             fontWeight = FontWeight.SemiBold,
             fontFeatureSettings = "tnum",
@@ -1230,10 +1481,18 @@ private fun RatingSliderRow(
       }
     }
     Slider(
-      value = (value ?: 5).toFloat(),
-      onValueChange = { raw -> onValueChange(raw.roundToInt().coerceIn(1, 10)) },
-      valueRange = 1f..10f,
-      steps = 8,
+      value = (value?.toFloat() ?: midpoint),
+      onValueChange = { raw -> onValueChange(raw.roundToInt().coerceIn(minValue, maxValue)) },
+      valueRange = minValue.toFloat()..maxValue.toFloat(),
+      steps = steps,
+      colors = if (value == null) {
+        SliderDefaults.colors(
+          thumbColor = MaterialTheme.colorScheme.outline,
+          activeTrackColor = MaterialTheme.colorScheme.outlineVariant,
+        )
+      } else {
+        SliderDefaults.colors()
+      },
       modifier = Modifier
         .fillMaxWidth()
         .testTag(sliderTestTag),
@@ -1245,7 +1504,9 @@ private fun RatingSliderRow(
 private fun TradeCheckboxRow(
   label: String,
   checked: Boolean,
+  accentColor: Color,
   onCheckedChange: (Boolean) -> Unit,
+  testTag: String,
 ) {
   Row(
     modifier = Modifier
@@ -1257,18 +1518,23 @@ private fun TradeCheckboxRow(
         role = Role.Checkbox,
         onValueChange = onCheckedChange,
       )
-      .padding(horizontal = 4.dp),
+      .padding(horizontal = 4.dp)
+      .testTag(testTag),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Checkbox(
       checked = checked,
       onCheckedChange = null,
+      colors = CheckboxDefaults.colors(
+        checkedColor = accentColor,
+        checkmarkColor = Color.White,
+      ),
     )
     Text(
       text = label,
       style = MaterialTheme.typography.bodyMedium,
-      color = MaterialTheme.colorScheme.onSurface,
+      color = if (checked) accentColor else MaterialTheme.colorScheme.onSurface,
     )
   }
 }

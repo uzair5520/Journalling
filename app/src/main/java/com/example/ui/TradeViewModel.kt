@@ -27,6 +27,7 @@ import com.example.model.ObservationValueType
 import com.example.model.OrderFlowFieldCatalog
 import com.example.model.OrderFlowInputValue
 import com.example.model.OrderFlowNumberParser
+import com.example.model.PlanFollowed
 import com.example.model.SessionRule
 import com.example.model.StarterPack
 import com.example.model.Trade
@@ -34,17 +35,24 @@ import com.example.model.TradeCalculationInput
 import com.example.model.TradeCalculator
 import com.example.model.TradeComputedMetrics
 import com.example.model.TradeDirection
+import com.example.model.TradeEmotionCodec
+import com.example.model.TradeEmotionSlot
 import com.example.model.TradeFlowItem
 import com.example.model.TradeFlowItemType
 import com.example.model.TradeFlowSource
+import com.example.model.TradeGrade
 import com.example.model.TradeObservation
+import com.example.model.TradeOutcome
 import com.example.model.TradePhoto
 import com.example.model.TradePhotoCategory
 import com.example.model.TradePhotoValidation
+import com.example.model.TradePsychologyChecklistSummary
+import com.example.model.TradeScorecardSummary
 import com.example.model.TradeSessionClassifier
 import com.example.model.TradeStatus
 import com.example.model.TradingSession
 import com.example.model.TradingSessionsConfig
+import com.example.model.WouldRetake
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.Dispatchers
@@ -166,6 +174,23 @@ data class TradeDraftDto(
   val isCvdEntryOverridden: Boolean = false,
   val isCvdExitOverridden: Boolean = false,
   val isCvdDirectionOverridden: Boolean = false,
+  val outcomeManual: Boolean = false,
+  val manualOutcome: String? = null,
+  val duringTradeEmotion: String = "",
+  val focus: Int? = null,
+  val stress: Int? = null,
+  val energy: Int? = null,
+  val emotionalTrigger: String = "",
+  val planFollowed: String? = null,
+  val wouldRetake: String? = null,
+  val tradeGrade: String? = null,
+  val overallReview: String = "",
+  val wouldChange: String = "",
+  val setupQuality: Int? = null,
+  val orderFlowConfidence: Int? = null,
+  val executionQuality: Int? = null,
+  val discipline: Int? = null,
+  val scorecardComments: String = "",
 )
 
 @Immutable
@@ -231,6 +256,23 @@ data class TradeFormState(
   val isCvdEntryOverridden: Boolean = false,
   val isCvdExitOverridden: Boolean = false,
   val isCvdDirectionOverridden: Boolean = false,
+  val outcomeManual: Boolean = false,
+  val manualOutcome: TradeOutcome? = null,
+  val duringTradeEmotion: String = "",
+  val focus: Int? = null,
+  val stress: Int? = null,
+  val energy: Int? = null,
+  val emotionalTrigger: String = "",
+  val planFollowed: PlanFollowed? = null,
+  val wouldRetake: WouldRetake? = null,
+  val tradeGrade: TradeGrade? = null,
+  val overallReview: String = "",
+  val wouldChange: String = "",
+  val setupQuality: Int? = null,
+  val orderFlowConfidence: Int? = null,
+  val executionQuality: Int? = null,
+  val discipline: Int? = null,
+  val scorecardComments: String = "",
 ) {
   fun computeMetrics(): TradeComputedMetrics = TradeCalculator.compute(
     TradeCalculationInput(
@@ -296,8 +338,14 @@ data class TradeFormState(
 
   fun toPsychSectionState(): TradePsychSectionState = TradePsychSectionState(
     preTradeEmotion = preTradeEmotion,
+    duringTradeEmotion = duringTradeEmotion,
+    postTradeEmotion = postTradeEmotion,
     confidence = confidence,
     patience = patience,
+    focus = focus,
+    stress = stress,
+    energy = energy,
+    emotionalTrigger = emotionalTrigger,
     planConfirmed = planConfirmed,
     marketPrepDone = marketPrepDone,
     setupValid = setupValid,
@@ -308,16 +356,47 @@ data class TradeFormState(
     revengeTrading = revengeTrading,
     overtrading = overtrading,
     executionNotes = executionNotes,
+    checklistSummary = TradeCalculator.computeChecklistSummary(
+      planConfirmed = planConfirmed,
+      marketPrepDone = marketPrepDone,
+      setupValid = setupValid,
+      sizingDiscipline = sizingDiscipline,
+      slAdherence = slAdherence,
+      ruleViolation = ruleViolation,
+      fomo = fomo,
+      revengeTrading = revengeTrading,
+      overtrading = overtrading,
+    ),
   )
 
   fun toReviewSectionState(): TradeReviewSectionState = TradeReviewSectionState(
     mistakes = mistakes,
     mistakeImpactText = mistakeImpactText,
     dailyRiskLimitStatus = dailyRiskLimitStatus,
-    postTradeEmotion = postTradeEmotion,
-    didWell = didWell,
     mistakesRootCause = mistakesRootCause,
+  )
+
+  fun toResultReviewSectionState(): TradeResultReviewSectionState = TradeResultReviewSectionState(
+    outcomeManual = outcomeManual,
+    manualOutcome = manualOutcome,
+    planFollowed = planFollowed,
+    wouldRetake = wouldRetake,
+    tradeGrade = tradeGrade,
+    overallReview = overallReview,
+    didWell = didWell,
+    wouldChange = wouldChange,
     lessonsNextAction = lessonsNextAction,
+    setupQuality = setupQuality,
+    orderFlowConfidence = orderFlowConfidence,
+    executionQuality = executionQuality,
+    discipline = discipline,
+    scorecardComments = scorecardComments,
+    scorecardSummary = TradeCalculator.computeScorecard(
+      setupQuality = setupQuality,
+      orderFlowConfidence = orderFlowConfidence,
+      executionQuality = executionQuality,
+      discipline = discipline,
+    ),
   )
 
   fun toOrderFlowSectionState(): TradeOrderFlowSectionState = TradeOrderFlowSectionState(
@@ -417,6 +496,23 @@ data class TradeFormState(
     isCvdEntryOverridden = isCvdEntryOverridden,
     isCvdExitOverridden = isCvdExitOverridden,
     isCvdDirectionOverridden = isCvdDirectionOverridden,
+    outcomeManual = outcomeManual,
+    manualOutcome = manualOutcome?.name,
+    duringTradeEmotion = duringTradeEmotion,
+    focus = focus,
+    stress = stress,
+    energy = energy,
+    emotionalTrigger = emotionalTrigger,
+    planFollowed = planFollowed?.name,
+    wouldRetake = wouldRetake?.name,
+    tradeGrade = tradeGrade?.name,
+    overallReview = overallReview,
+    wouldChange = wouldChange,
+    setupQuality = setupQuality,
+    orderFlowConfidence = orderFlowConfidence,
+    executionQuality = executionQuality,
+    discipline = discipline,
+    scorecardComments = scorecardComments,
   )
 
   companion object {
@@ -543,6 +639,23 @@ data class TradeFormState(
         isCvdEntryOverridden = entryOverridden,
         isCvdExitOverridden = exitOverridden,
         isCvdDirectionOverridden = directionOverridden,
+        outcomeManual = trade.outcomeManual,
+        manualOutcome = if (trade.outcomeManual) trade.outcome else null,
+        duringTradeEmotion = trade.duringTradeEmotion,
+        focus = trade.focus?.coerceIn(1, 10),
+        stress = trade.stress?.coerceIn(1, 10),
+        energy = trade.energy?.coerceIn(1, 10),
+        emotionalTrigger = trade.emotionalTrigger,
+        planFollowed = trade.planFollowed,
+        wouldRetake = trade.wouldRetake,
+        tradeGrade = trade.tradeGrade,
+        overallReview = trade.overallReview,
+        wouldChange = trade.wouldChange,
+        setupQuality = trade.setupQuality?.coerceIn(0, 10),
+        orderFlowConfidence = trade.orderFlowConfidence?.coerceIn(0, 10),
+        executionQuality = trade.executionQuality?.coerceIn(0, 10),
+        discipline = trade.discipline?.coerceIn(0, 10),
+        scorecardComments = trade.scorecardComments,
       )
     }
 
@@ -638,6 +751,23 @@ data class TradeFormState(
       isCvdEntryOverridden = dto.isCvdEntryOverridden,
       isCvdExitOverridden = dto.isCvdExitOverridden,
       isCvdDirectionOverridden = dto.isCvdDirectionOverridden,
+      outcomeManual = dto.outcomeManual,
+      manualOutcome = TradeOutcome.fromWire(dto.manualOutcome),
+      duringTradeEmotion = dto.duringTradeEmotion,
+      focus = dto.focus?.coerceIn(1, 10),
+      stress = dto.stress?.coerceIn(1, 10),
+      energy = dto.energy?.coerceIn(1, 10),
+      emotionalTrigger = dto.emotionalTrigger,
+      planFollowed = PlanFollowed.fromWire(dto.planFollowed),
+      wouldRetake = WouldRetake.fromWire(dto.wouldRetake),
+      tradeGrade = TradeGrade.fromWire(dto.tradeGrade),
+      overallReview = dto.overallReview,
+      wouldChange = dto.wouldChange,
+      setupQuality = dto.setupQuality?.coerceIn(0, 10),
+      orderFlowConfidence = dto.orderFlowConfidence?.coerceIn(0, 10),
+      executionQuality = dto.executionQuality?.coerceIn(0, 10),
+      discipline = dto.discipline?.coerceIn(0, 10),
+      scorecardComments = dto.scorecardComments,
     )
   }
 }
@@ -692,8 +822,14 @@ data class TradeExecSectionState(
 @Immutable
 data class TradePsychSectionState(
   val preTradeEmotion: String = "",
+  val duringTradeEmotion: String = "",
+  val postTradeEmotion: String = "",
   val confidence: Int? = null,
   val patience: Int? = null,
+  val focus: Int? = null,
+  val stress: Int? = null,
+  val energy: Int? = null,
+  val emotionalTrigger: String = "",
   val planConfirmed: Boolean = false,
   val marketPrepDone: Boolean = false,
   val setupValid: Boolean = false,
@@ -704,6 +840,7 @@ data class TradePsychSectionState(
   val revengeTrading: Boolean = false,
   val overtrading: Boolean = false,
   val executionNotes: String = "",
+  val checklistSummary: TradePsychologyChecklistSummary = TradePsychologyChecklistSummary(),
 )
 
 @Immutable
@@ -711,10 +848,45 @@ data class TradeReviewSectionState(
   val mistakes: List<String> = emptyList(),
   val mistakeImpactText: String = "",
   val dailyRiskLimitStatus: String = "",
-  val postTradeEmotion: String = "",
-  val didWell: String = "",
   val mistakesRootCause: String = "",
+)
+
+@Immutable
+data class TradeResultReviewSectionState(
+  val outcomeManual: Boolean = false,
+  val manualOutcome: TradeOutcome? = null,
+  val planFollowed: PlanFollowed? = null,
+  val wouldRetake: WouldRetake? = null,
+  val tradeGrade: TradeGrade? = null,
+  val overallReview: String = "",
+  val didWell: String = "",
+  val wouldChange: String = "",
   val lessonsNextAction: String = "",
+  val setupQuality: Int? = null,
+  val orderFlowConfidence: Int? = null,
+  val executionQuality: Int? = null,
+  val discipline: Int? = null,
+  val scorecardComments: String = "",
+  val scorecardSummary: TradeScorecardSummary = TradeScorecardSummary(),
+)
+
+@Immutable
+data class TradeResultStripState(
+  val outcome: TradeOutcome? = null,
+  val outcomeManual: Boolean = false,
+  val netPnl: BigDecimal? = null,
+  val realisedR: BigDecimal? = null,
+  val tradeGrade: TradeGrade? = null,
+  val session: TradingSession? = null,
+  val inKillZone: Boolean = false,
+)
+
+private data class ResultStripInputs(
+  val outcomeManual: Boolean,
+  val manualOutcome: TradeOutcome?,
+  val tradeGrade: TradeGrade?,
+  val session: TradingSession?,
+  val inKillZone: Boolean,
 )
 
 @Immutable
@@ -838,6 +1010,11 @@ class TradeViewModel(
     .distinctUntilChanged()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeReviewSectionState())
 
+  val resultReviewSectionState: StateFlow<TradeResultReviewSectionState> = _formState
+    .map { it.toResultReviewSectionState() }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeResultReviewSectionState())
+
   val orderFlowSectionState: StateFlow<TradeOrderFlowSectionState> = _formState
     .map { it.toOrderFlowSectionState() }
     .distinctUntilChanged()
@@ -870,6 +1047,35 @@ class TradeViewModel(
     }
     .flowOn(Dispatchers.Default)
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeComputedMetrics())
+
+  val resultStripState: StateFlow<TradeResultStripState> = combine(
+    _formState.map {
+      ResultStripInputs(
+        outcomeManual = it.outcomeManual,
+        manualOutcome = it.manualOutcome,
+        tradeGrade = it.tradeGrade,
+        session = it.session,
+        inKillZone = it.inKillZone,
+      )
+    }.distinctUntilChanged(),
+    computedMetrics,
+  ) { inputs, metrics ->
+    TradeResultStripState(
+      outcome = TradeCalculator.resolveOutcome(
+        outcomeManual = inputs.outcomeManual,
+        manualOutcome = inputs.manualOutcome,
+        computedOutcome = metrics.outcome,
+      ),
+      outcomeManual = inputs.outcomeManual,
+      netPnl = metrics.netPnl,
+      realisedR = metrics.realisedR,
+      tradeGrade = inputs.tradeGrade,
+      session = inputs.session,
+      inKillZone = inputs.inKillZone,
+    )
+  }
+    .flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TradeResultStripState())
 
   val cvdSeriesState: StateFlow<List<CvdSeriesCalculator.CvdChartPoint>> = _formState
     .map { it.flowItems }
@@ -1071,6 +1277,57 @@ class TradeViewModel(
         state
       } else {
         state.copy(mistakes = state.mistakes + trimmed)
+      }
+    }
+  }
+
+  fun selectManualOutcome(outcome: TradeOutcome) {
+    updateForm { state ->
+      state.copy(
+        outcomeManual = true,
+        manualOutcome = outcome,
+      )
+    }
+  }
+
+  fun resetOutcomeToAuto() {
+    updateForm { state ->
+      state.copy(
+        outcomeManual = false,
+        manualOutcome = null,
+      )
+    }
+  }
+
+  fun toggleEmotion(slot: TradeEmotionSlot, emotion: String) {
+    updateForm { state ->
+      when (slot) {
+        TradeEmotionSlot.BEFORE -> state.copy(
+          preTradeEmotion = TradeEmotionCodec.toggle(state.preTradeEmotion, emotion),
+        )
+        TradeEmotionSlot.DURING -> state.copy(
+          duringTradeEmotion = TradeEmotionCodec.toggle(state.duringTradeEmotion, emotion),
+        )
+        TradeEmotionSlot.AFTER -> state.copy(
+          postTradeEmotion = TradeEmotionCodec.toggle(state.postTradeEmotion, emotion),
+        )
+      }
+    }
+  }
+
+  fun addCustomEmotion(slot: TradeEmotionSlot, rawEmotion: String) {
+    if (rawEmotion.isBlank()) return
+    updateForm { state ->
+      when (slot) {
+        TradeEmotionSlot.BEFORE -> state.copy(
+          preTradeEmotion = TradeEmotionCodec.addCustom(state.preTradeEmotion, rawEmotion),
+        )
+        TradeEmotionSlot.DURING -> state.copy(
+          duringTradeEmotion = TradeEmotionCodec.addCustom(state.duringTradeEmotion, rawEmotion),
+        )
+        TradeEmotionSlot.AFTER -> state.copy(
+          postTradeEmotion = TradeEmotionCodec.addCustom(state.postTradeEmotion, rawEmotion),
+        )
       }
     }
   }
@@ -1704,11 +1961,21 @@ class TradeViewModel(
           plannedRr = computed.plannedRr,
           realisedR = computed.realisedR,
           returnPct = computed.returnPct,
-          outcome = computed.outcome,
+          outcome = TradeCalculator.resolveOutcome(
+            outcomeManual = state.outcomeManual,
+            manualOutcome = state.manualOutcome,
+            computedOutcome = computed.outcome,
+          ),
+          outcomeManual = state.outcomeManual,
           pnlIsManual = state.pnlIsManual,
           preTradeEmotion = state.preTradeEmotion.trim().ifEmpty { null },
+          duringTradeEmotion = state.duringTradeEmotion.trim(),
           confidence = state.confidence?.coerceIn(1, 10),
           patience = state.patience?.coerceIn(1, 10),
+          focus = state.focus?.coerceIn(1, 10),
+          stress = state.stress?.coerceIn(1, 10),
+          energy = state.energy?.coerceIn(1, 10),
+          emotionalTrigger = state.emotionalTrigger.trim(),
           planConfirmed = state.planConfirmed,
           marketPrepDone = state.marketPrepDone,
           setupValid = state.setupValid,
@@ -1723,9 +1990,19 @@ class TradeViewModel(
           mistakeImpact = TradeCalculator.parseDecimal(state.mistakeImpactText),
           dailyRiskLimitStatus = state.dailyRiskLimitStatus.trim().ifEmpty { null },
           postTradeEmotion = state.postTradeEmotion.trim().ifEmpty { null },
+          planFollowed = state.planFollowed,
+          wouldRetake = state.wouldRetake,
+          tradeGrade = state.tradeGrade,
+          overallReview = state.overallReview.trim(),
           didWell = state.didWell.trim().ifEmpty { null },
+          wouldChange = state.wouldChange.trim(),
           mistakesRootCause = state.mistakesRootCause.trim().ifEmpty { null },
           lessonsNextAction = state.lessonsNextAction.trim().ifEmpty { null },
+          setupQuality = state.setupQuality?.coerceIn(0, 10),
+          orderFlowConfidence = state.orderFlowConfidence?.coerceIn(0, 10),
+          executionQuality = state.executionQuality?.coerceIn(0, 10),
+          discipline = state.discipline?.coerceIn(0, 10),
+          scorecardComments = state.scorecardComments.trim(),
         )
 
         withContext(Dispatchers.IO) {

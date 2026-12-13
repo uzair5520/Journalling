@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     TradePhotoEntity::class,
     TradeFlowItemEntity::class,
   ],
-  version = 6,
+  version = 7,
   exportSchema = false,
 )
 abstract class JournalDatabase : RoomDatabase() {
@@ -236,6 +236,27 @@ abstract class JournalDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `outcome_manual` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `plan_followed` TEXT")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `would_retake` TEXT")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `trade_grade` TEXT")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `overall_review` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `setup_quality` INTEGER")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `order_flow_confidence` INTEGER")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `execution_quality` INTEGER")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `discipline` INTEGER")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `scorecard_comments` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `during_trade_emotion` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `focus` INTEGER")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `stress` INTEGER")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `energy` INTEGER")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `emotional_trigger` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `trades` ADD COLUMN `would_change` TEXT NOT NULL DEFAULT ''")
+      }
+    }
+
     @Volatile
     private var INSTANCE: JournalDatabase? = null
 
@@ -246,7 +267,13 @@ abstract class JournalDatabase : RoomDatabase() {
           JournalDatabase::class.java,
           "journal_database",
         )
-          .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+          .addMigrations(
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+          )
           .build()
           .also { INSTANCE = it }
       }

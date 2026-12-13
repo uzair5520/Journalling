@@ -19,6 +19,72 @@ val STANDARD_TRADE_MISTAKES: List<String> = listOf(
   "Ignored order flow",
 )
 
+val STANDARD_TRADE_EMOTIONS: List<String> = listOf(
+  "Calm",
+  "Confident",
+  "Focused",
+  "Patient",
+  "Anxious",
+  "Fearful",
+  "Greedy",
+  "Impatient",
+  "FOMO",
+  "Frustrated",
+  "Overconfident",
+  "Hesitant",
+  "Bored",
+  "Tired",
+  "Revenge",
+)
+
+enum class TradeEmotionSlot {
+  BEFORE,
+  DURING,
+  AFTER,
+}
+
+object TradeEmotionCodec {
+  fun parse(raw: String?): List<String> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return raw.split(',')
+      .map { it.trim() }
+      .filter { it.isNotEmpty() }
+      .distinctBy { it.lowercase() }
+  }
+
+  fun format(emotions: List<String>): String =
+    emotions
+      .map { it.trim() }
+      .filter { it.isNotEmpty() }
+      .distinctBy { it.lowercase() }
+      .joinToString(", ")
+
+  fun toggle(raw: String?, emotion: String): String {
+    val trimmed = emotion.trim()
+    if (trimmed.isEmpty()) return format(parse(raw))
+    val current = parse(raw)
+    val exists = current.any { it.equals(trimmed, ignoreCase = true) }
+    val updated = if (exists) {
+      current.filterNot { it.equals(trimmed, ignoreCase = true) }
+    } else {
+      current + trimmed
+    }
+    return format(updated)
+  }
+
+  fun addCustom(raw: String?, customEmotion: String): String {
+    val trimmed = customEmotion.trim().replace(",", " ")
+      .replace(Regex("\\s+"), " ")
+      .trim()
+    if (trimmed.isEmpty()) return format(parse(raw))
+    val current = parse(raw)
+    if (current.any { it.equals(trimmed, ignoreCase = true) }) {
+      return format(current)
+    }
+    return format(current + trimmed)
+  }
+}
+
 enum class AssetClass(
   @StringRes val labelRes: Int,
 ) {
@@ -87,6 +153,50 @@ enum class TradeOutcome(
 
   companion object {
     fun fromWire(value: String?): TradeOutcome? =
+      entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
+  }
+}
+
+enum class PlanFollowed(
+  @StringRes val labelRes: Int,
+) {
+  YES(R.string.trade_plan_followed_yes),
+  PARTLY(R.string.trade_plan_followed_partly),
+  NO(R.string.trade_plan_followed_no),
+  ;
+
+  companion object {
+    fun fromWire(value: String?): PlanFollowed? =
+      entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
+  }
+}
+
+enum class WouldRetake(
+  @StringRes val labelRes: Int,
+) {
+  YES(R.string.trade_would_retake_yes),
+  MAYBE(R.string.trade_would_retake_maybe),
+  NO(R.string.trade_would_retake_no),
+  ;
+
+  companion object {
+    fun fromWire(value: String?): WouldRetake? =
+      entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
+  }
+}
+
+enum class TradeGrade(
+  @StringRes val labelRes: Int,
+) {
+  A(R.string.trade_grade_a),
+  B(R.string.trade_grade_b),
+  C(R.string.trade_grade_c),
+  D(R.string.trade_grade_d),
+  F(R.string.trade_grade_f),
+  ;
+
+  companion object {
+    fun fromWire(value: String?): TradeGrade? =
       entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
   }
 }
@@ -227,10 +337,16 @@ data class Trade(
   val realisedR: BigDecimal? = null,
   val returnPct: BigDecimal? = null,
   val outcome: TradeOutcome? = null,
+  val outcomeManual: Boolean = false,
   val pnlIsManual: Boolean = false,
   val preTradeEmotion: String? = null,
+  val duringTradeEmotion: String = "",
   val confidence: Int? = null,
   val patience: Int? = null,
+  val focus: Int? = null,
+  val stress: Int? = null,
+  val energy: Int? = null,
+  val emotionalTrigger: String = "",
   val planConfirmed: Boolean = false,
   val marketPrepDone: Boolean = false,
   val setupValid: Boolean = false,
@@ -245,7 +361,17 @@ data class Trade(
   val mistakeImpact: BigDecimal? = null,
   val dailyRiskLimitStatus: String? = null,
   val postTradeEmotion: String? = null,
+  val planFollowed: PlanFollowed? = null,
+  val wouldRetake: WouldRetake? = null,
+  val tradeGrade: TradeGrade? = null,
+  val overallReview: String = "",
   val didWell: String? = null,
+  val wouldChange: String = "",
   val mistakesRootCause: String? = null,
   val lessonsNextAction: String? = null,
+  val setupQuality: Int? = null,
+  val orderFlowConfidence: Int? = null,
+  val executionQuality: Int? = null,
+  val discipline: Int? = null,
+  val scorecardComments: String = "",
 )

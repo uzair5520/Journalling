@@ -76,6 +76,8 @@ import com.example.ui.components.TextFlushRegistry
 import com.example.ui.components.TradeExecutionSectionContent
 import com.example.ui.components.TradeIdentificationSectionContent
 import com.example.ui.components.TradePsychologySectionContent
+import com.example.ui.components.TradeResultReviewSectionContent
+import com.example.ui.components.TradeResultStrip
 import com.example.ui.components.TradeReviewSectionContent
 
 private enum class ActiveDateTimeTarget {
@@ -129,6 +131,7 @@ fun TradeFormScreen(
   var reviewExpanded by rememberSaveable { mutableStateOf(false) }
   var orderFlowExpanded by rememberSaveable { mutableStateOf(false) }
   var chartDocsExpanded by rememberSaveable { mutableStateOf(false) }
+  var resultReviewExpanded by rememberSaveable { mutableStateOf(false) }
 
   var addCustomFieldSectionName by rememberSaveable { mutableStateOf<String?>(null) }
   var renamingFieldId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -277,6 +280,13 @@ fun TradeFormScreen(
         }
       }
 
+      item(key = "result_strip", contentType = "trade_result_strip") {
+        val stripState by tradeViewModel.resultStripState.collectAsStateWithLifecycle()
+        Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+          TradeResultStrip(state = stripState)
+        }
+      }
+
       item(key = "section_1", contentType = "trade_section_1") {
         val idState by tradeViewModel.idSectionState.collectAsStateWithLifecycle()
         val idSummary = buildList {
@@ -355,25 +365,20 @@ fun TradeFormScreen(
 
       item(key = "section_3", contentType = "trade_section_3") {
         val psychState by tradeViewModel.psychSectionState.collectAsStateWithLifecycle()
-        val checkedCount = remember(psychState) {
-          listOf(
-            psychState.planConfirmed,
-            psychState.marketPrepDone,
-            psychState.setupValid,
-            psychState.sizingDiscipline,
-            psychState.slAdherence,
-            psychState.ruleViolation,
-            psychState.fomo,
-            psychState.revengeTrading,
-            psychState.overtrading,
-          ).count { it }
-        }
-        val psychSummary = if (checkedCount > 0 || psychState.confidence != null || psychState.patience != null) {
+        val checklistSummary = psychState.checklistSummary
+        val hasAnyPsych = checklistSummary.keptCount > 0 ||
+          checklistSummary.violationCount > 0 ||
+          psychState.confidence != null ||
+          psychState.patience != null ||
+          psychState.focus != null ||
+          psychState.stress != null ||
+          psychState.energy != null
+        val psychSummary = if (hasAnyPsych) {
           stringResource(
-            R.string.trade_section_psych_summary,
-            psychState.confidence?.let { "$it/10" } ?: TradeCalculator.MISSING_DISPLAY,
-            psychState.patience?.let { "$it/10" } ?: TradeCalculator.MISSING_DISPLAY,
-            checkedCount,
+            R.string.trade_checklist_counter,
+            checklistSummary.keptCount,
+            checklistSummary.totalPositiveCount,
+            checklistSummary.violationCount,
           )
         } else {
           null
@@ -391,6 +396,8 @@ fun TradeFormScreen(
             TradePsychologySectionContent(
               state = psychState,
               formResetKey = formGeneration,
+              onToggleEmotion = tradeViewModel::toggleEmotion,
+              onAddCustomEmotion = tradeViewModel::addCustomEmotion,
               onUpdate = tradeViewModel::updateForm,
             )
           }
@@ -522,6 +529,50 @@ fun TradeFormScreen(
               onShowMessage = onShowMessage,
               onExternalAppFlowStarting = onExternalAppFlowStarting,
               onCancelExternalAppFlow = onCancelExternalAppFlow,
+            )
+          }
+        }
+      }
+
+      item(key = "section_7", contentType = "trade_section_7") {
+        val resultReviewState by tradeViewModel.resultReviewSectionState.collectAsStateWithLifecycle()
+        val metrics by tradeViewModel.computedMetrics.collectAsStateWithLifecycle()
+        val resolvedOutcome = TradeCalculator.resolveOutcome(
+          outcomeManual = resultReviewState.outcomeManual,
+          manualOutcome = resultReviewState.manualOutcome,
+          computedOutcome = metrics.outcome,
+        )
+        val outcomeText = resolvedOutcome?.let { stringResource(it.labelRes) }
+        val gradeText = resultReviewState.tradeGrade?.let {
+          stringResource(R.string.trade_grade_badge, it.name)
+        }
+        val scoreText = resultReviewState.scorecardSummary.total?.let { total ->
+          stringResource(
+            R.string.trade_scorecard_total,
+            total,
+            resultReviewState.scorecardSummary.maxTotal,
+          )
+        }
+        val resultReviewSummary = listOfNotNull(outcomeText, gradeText, scoreText)
+          .joinToString(" · ")
+          .ifBlank { null }
+
+        Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+          CollapsibleTradeSectionCard(
+            stepNumber = 7,
+            title = stringResource(R.string.trade_section_result_review),
+            summary = resultReviewSummary,
+            expanded = resultReviewExpanded,
+            onToggleExpanded = { resultReviewExpanded = !resultReviewExpanded },
+            headerTestTag = "trade_section_7_header",
+          ) {
+            TradeResultReviewSectionContent(
+              state = resultReviewState,
+              suggestedOutcome = metrics.outcome,
+              formResetKey = formGeneration,
+              onSelectManualOutcome = tradeViewModel::selectManualOutcome,
+              onResetOutcomeToAuto = tradeViewModel::resetOutcomeToAuto,
+              onUpdate = tradeViewModel::updateForm,
             )
           }
         }

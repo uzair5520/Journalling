@@ -36,6 +36,20 @@ data class TradeComputedMetrics(
   val outcome: TradeOutcome? = null,
 )
 
+@Immutable
+data class TradeScorecardSummary(
+  val total: Int? = null,
+  val answeredCount: Int = 0,
+  val maxTotal: Int = 40,
+)
+
+@Immutable
+data class TradePsychologyChecklistSummary(
+  val keptCount: Int = 0,
+  val totalPositiveCount: Int = 5,
+  val violationCount: Int = 0,
+)
+
 object TradeCalculator {
   const val MISSING_DISPLAY = "-"
   private const val RATIO_SCALE = 4
@@ -240,6 +254,62 @@ object TradeCalculator {
       if (minutes > 0L || isEmpty()) append("${minutes}m")
     }.trim()
   }
+
+  fun computeScorecard(
+    setupQuality: Int?,
+    orderFlowConfidence: Int?,
+    executionQuality: Int?,
+    discipline: Int?,
+  ): TradeScorecardSummary {
+    val setValues = listOfNotNull(
+      setupQuality?.coerceIn(0, 10),
+      orderFlowConfidence?.coerceIn(0, 10),
+      executionQuality?.coerceIn(0, 10),
+      discipline?.coerceIn(0, 10),
+    )
+    return TradeScorecardSummary(
+      total = if (setValues.isEmpty()) null else setValues.sum(),
+      answeredCount = setValues.size,
+      maxTotal = 40,
+    )
+  }
+
+  fun computeChecklistSummary(
+    planConfirmed: Boolean,
+    marketPrepDone: Boolean,
+    setupValid: Boolean,
+    sizingDiscipline: Boolean,
+    slAdherence: Boolean,
+    ruleViolation: Boolean,
+    fomo: Boolean,
+    revengeTrading: Boolean,
+    overtrading: Boolean,
+  ): TradePsychologyChecklistSummary {
+    val kept = listOf(
+      planConfirmed,
+      marketPrepDone,
+      setupValid,
+      sizingDiscipline,
+      slAdherence,
+    ).count { it }
+    val violations = listOf(
+      ruleViolation,
+      fomo,
+      revengeTrading,
+      overtrading,
+    ).count { it }
+    return TradePsychologyChecklistSummary(
+      keptCount = kept,
+      totalPositiveCount = 5,
+      violationCount = violations,
+    )
+  }
+
+  fun resolveOutcome(
+    outcomeManual: Boolean,
+    manualOutcome: TradeOutcome?,
+    computedOutcome: TradeOutcome?,
+  ): TradeOutcome? = if (outcomeManual) manualOutcome else computedOutcome
 
   private fun BigDecimal.cleanZero(): BigDecimal {
     val stripped = stripTrailingZeros()

@@ -65,6 +65,23 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "isCvdEntryOverridden",
     "isCvdExitOverridden",
     "isCvdDirectionOverridden",
+    "outcomeManual",
+    "manualOutcome",
+    "duringTradeEmotion",
+    "focus",
+    "stress",
+    "energy",
+    "emotionalTrigger",
+    "planFollowed",
+    "wouldRetake",
+    "tradeGrade",
+    "overallReview",
+    "wouldChange",
+    "setupQuality",
+    "orderFlowConfidence",
+    "executionQuality",
+    "discipline",
+    "scorecardComments",
   )
 
   private val draftValueOptions: JsonReader.Options = JsonReader.Options.of(
@@ -149,6 +166,23 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     var isCvdEntryOverridden = false
     var isCvdExitOverridden = false
     var isCvdDirectionOverridden = false
+    var outcomeManual = false
+    var manualOutcome: String? = null
+    var duringTradeEmotion = ""
+    var focus: Int? = null
+    var stress: Int? = null
+    var energy: Int? = null
+    var emotionalTrigger = ""
+    var planFollowed: String? = null
+    var wouldRetake: String? = null
+    var tradeGrade: String? = null
+    var overallReview = ""
+    var wouldChange = ""
+    var setupQuality: Int? = null
+    var orderFlowConfidence: Int? = null
+    var executionQuality: Int? = null
+    var discipline: Int? = null
+    var scorecardComments = ""
 
     reader.beginObject()
     while (reader.hasNext()) {
@@ -268,6 +302,23 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
         51 -> isCvdEntryOverridden = readNullableBoolean(reader) ?: false
         52 -> isCvdExitOverridden = readNullableBoolean(reader) ?: false
         53 -> isCvdDirectionOverridden = readNullableBoolean(reader) ?: false
+        54 -> outcomeManual = readNullableBoolean(reader) ?: false
+        55 -> manualOutcome = readNullableString(reader)
+        56 -> duringTradeEmotion = readNullableString(reader).orEmpty()
+        57 -> focus = readNullableInt(reader)
+        58 -> stress = readNullableInt(reader)
+        59 -> energy = readNullableInt(reader)
+        60 -> emotionalTrigger = readNullableString(reader).orEmpty()
+        61 -> planFollowed = readNullableString(reader)
+        62 -> wouldRetake = readNullableString(reader)
+        63 -> tradeGrade = readNullableString(reader)
+        64 -> overallReview = readNullableString(reader).orEmpty()
+        65 -> wouldChange = readNullableString(reader).orEmpty()
+        66 -> setupQuality = readNullableInt(reader)
+        67 -> orderFlowConfidence = readNullableInt(reader)
+        68 -> executionQuality = readNullableInt(reader)
+        69 -> discipline = readNullableInt(reader)
+        70 -> scorecardComments = readNullableString(reader).orEmpty()
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -331,6 +382,23 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       isCvdEntryOverridden = isCvdEntryOverridden,
       isCvdExitOverridden = isCvdExitOverridden,
       isCvdDirectionOverridden = isCvdDirectionOverridden,
+      outcomeManual = outcomeManual,
+      manualOutcome = manualOutcome,
+      duringTradeEmotion = duringTradeEmotion,
+      focus = focus,
+      stress = stress,
+      energy = energy,
+      emotionalTrigger = emotionalTrigger,
+      planFollowed = planFollowed,
+      wouldRetake = wouldRetake,
+      tradeGrade = tradeGrade,
+      overallReview = overallReview,
+      wouldChange = wouldChange,
+      setupQuality = setupQuality,
+      orderFlowConfidence = orderFlowConfidence,
+      executionQuality = executionQuality,
+      discipline = discipline,
+      scorecardComments = scorecardComments,
     )
   }
 
@@ -434,6 +502,23 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     writer.name("isCvdEntryOverridden").value(value.isCvdEntryOverridden)
     writer.name("isCvdExitOverridden").value(value.isCvdExitOverridden)
     writer.name("isCvdDirectionOverridden").value(value.isCvdDirectionOverridden)
+    writer.name("outcomeManual").value(value.outcomeManual)
+    writer.name("manualOutcome").value(value.manualOutcome)
+    writer.name("duringTradeEmotion").value(value.duringTradeEmotion)
+    writer.name("focus").value(value.focus)
+    writer.name("stress").value(value.stress)
+    writer.name("energy").value(value.energy)
+    writer.name("emotionalTrigger").value(value.emotionalTrigger)
+    writer.name("planFollowed").value(value.planFollowed)
+    writer.name("wouldRetake").value(value.wouldRetake)
+    writer.name("tradeGrade").value(value.tradeGrade)
+    writer.name("overallReview").value(value.overallReview)
+    writer.name("wouldChange").value(value.wouldChange)
+    writer.name("setupQuality").value(value.setupQuality)
+    writer.name("orderFlowConfidence").value(value.orderFlowConfidence)
+    writer.name("executionQuality").value(value.executionQuality)
+    writer.name("discipline").value(value.discipline)
+    writer.name("scorecardComments").value(value.scorecardComments)
     writer.endObject()
   }
 
