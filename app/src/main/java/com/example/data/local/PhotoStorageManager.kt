@@ -326,6 +326,77 @@ class PhotoStorageManager(private val context: Context) {
     }
   }
 
+  suspend fun encodeTradePhotoForAutofill(filePath: String): String? = withContext(Dispatchers.IO) {
+    val file = File(filePath)
+    if (!file.exists() || file.length() == 0L) return@withContext null
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(filePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+    val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, AUTOFILL_MAX_DIMENSION)
+    val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val sampledBitmap = BitmapFactory.decodeFile(filePath, decodeOptions) ?: return@withContext null
+
+    val orientation = runCatching {
+      ExifInterface(filePath).getAttributeInt(
+        ExifInterface.TAG_ORIENTATION,
+        ExifInterface.ORIENTATION_NORMAL,
+      )
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+    val orientedBitmap = applyExifOrientation(sampledBitmap, orientation)
+    if (orientedBitmap !== sampledBitmap) {
+      sampledBitmap.recycle()
+    }
+
+    var finalBitmap = scaleDownIfNeeded(orientedBitmap, AUTOFILL_MAX_DIMENSION)
+    if (finalBitmap !== orientedBitmap) {
+      orientedBitmap.recycle()
+    }
+
+    try {
+      val stream = ByteArrayOutputStream()
+      var encodedBytes: ByteArray? = null
+
+      for (quality in AUTOFILL_QUALITY_STEPS) {
+        stream.reset()
+        if (!finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)) {
+          return@withContext null
+        }
+        val candidate = stream.toByteArray()
+        if (candidate.isNotEmpty() && candidate.size < AUTOFILL_MAX_BYTES) {
+          encodedBytes = candidate
+          break
+        }
+      }
+
+      if (encodedBytes == null) {
+        val smaller = scaleDownIfNeeded(finalBitmap, AUTOFILL_FALLBACK_DIMENSION)
+        if (smaller !== finalBitmap) {
+          finalBitmap.recycle()
+          finalBitmap = smaller
+        }
+        for (quality in AUTOFILL_FALLBACK_QUALITY_STEPS) {
+          stream.reset()
+          if (!finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)) {
+            return@withContext null
+          }
+          val candidate = stream.toByteArray()
+          if (candidate.isNotEmpty() && candidate.size < AUTOFILL_MAX_BYTES) {
+            encodedBytes = candidate
+            break
+          }
+        }
+      }
+
+      val bytes = encodedBytes ?: return@withContext null
+      Base64.encodeToString(bytes, Base64.NO_WRAP)
+    } finally {
+      finalBitmap.recycle()
+    }
+  }
+
   fun deleteFileQuietly(pathOrFile: File?) {
     runCatching { pathOrFile?.delete() }
   }
@@ -386,5 +457,10 @@ class PhotoStorageManager(private val context: Context) {
     const val CAPTION_FALLBACK_QUALITY = 65
     const val CAPTION_TARGET_MAX_BYTES = 500 * 1024
     const val CAPTION_HARD_MAX_BYTES = 1024 * 1024
+    const val AUTOFILL_MAX_DIMENSION = 1600
+    const val AUTOFILL_FALLBACK_DIMENSION = 1200
+    const val AUTOFILL_MAX_BYTES = 950 * 1024
+    val AUTOFILL_QUALITY_STEPS = intArrayOf(85, 75, 65, 55, 45)
+    val AUTOFILL_FALLBACK_QUALITY_STEPS = intArrayOf(75, 65, 50, 40)
   }
 }

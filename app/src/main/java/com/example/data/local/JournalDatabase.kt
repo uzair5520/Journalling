@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     TradePhotoEntity::class,
     TradeFlowItemEntity::class,
   ],
-  version = 7,
+  version = 8,
   exportSchema = false,
 )
 abstract class JournalDatabase : RoomDatabase() {
@@ -257,6 +257,12 @@ abstract class JournalDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_7_8 = object : Migration(7, 8) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `trade_photos` ADD COLUMN `custom_label` TEXT NOT NULL DEFAULT ''")
+      }
+    }
+
     @Volatile
     private var INSTANCE: JournalDatabase? = null
 
@@ -273,6 +279,7 @@ abstract class JournalDatabase : RoomDatabase() {
             MIGRATION_4_5,
             MIGRATION_5_6,
             MIGRATION_6_7,
+            MIGRATION_7_8,
           )
           .build()
           .also { INSTANCE = it }

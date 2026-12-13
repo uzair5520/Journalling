@@ -17,6 +17,7 @@ import com.example.data.AppLockRepository
 import com.example.data.AppUpdateManager
 import com.example.data.AuthResult
 import com.example.data.CaptionResult
+import com.example.data.ChartAutofillRepository
 import com.example.data.DailyReminderRepository
 import com.example.data.ExportWriteResult
 import com.example.data.JournalExportManager
@@ -210,6 +211,7 @@ class JournalViewModel(
   private val aiReflectRepository: AiReflectRepository,
   private val aiCaptionRepository: AiCaptionRepository,
   private val aiReviewRepository: AiReviewRepository,
+  private val chartAutofillRepository: ChartAutofillRepository,
   private val appLockRepository: AppLockRepository,
   private val dailyReminderRepository: DailyReminderRepository,
   private val exportManager: JournalExportManager,
@@ -258,6 +260,12 @@ class JournalViewModel(
   )
 
   val aiReviewEnabled: StateFlow<Boolean> = aiReviewRepository.aiReviewEnabled.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5_000),
+    initialValue = false,
+  )
+
+  val aiChartReadingEnabled: StateFlow<Boolean> = chartAutofillRepository.aiChartReadingEnabled.stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5_000),
     initialValue = false,
@@ -765,6 +773,12 @@ class JournalViewModel(
     _reviewRequestState.update { it.copy(errorMessageRes = null, errorMessageText = null) }
     viewModelScope.launch {
       aiReviewRepository.setAiReviewEnabled(enabled)
+    }
+  }
+
+  fun setAiChartReadingEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      chartAutofillRepository.setAiChartReadingEnabled(enabled)
     }
   }
 
@@ -1791,6 +1805,7 @@ class JournalViewModel(
       aiReflectRepository: AiReflectRepository,
       aiCaptionRepository: AiCaptionRepository,
       aiReviewRepository: AiReviewRepository,
+      chartAutofillRepository: ChartAutofillRepository,
       appLockRepository: AppLockRepository,
       dailyReminderRepository: DailyReminderRepository,
       exportManager: JournalExportManager,
@@ -1808,6 +1823,7 @@ class JournalViewModel(
             aiReflectRepository = aiReflectRepository,
             aiCaptionRepository = aiCaptionRepository,
             aiReviewRepository = aiReviewRepository,
+            chartAutofillRepository = chartAutofillRepository,
             appLockRepository = appLockRepository,
             dailyReminderRepository = dailyReminderRepository,
             exportManager = exportManager,

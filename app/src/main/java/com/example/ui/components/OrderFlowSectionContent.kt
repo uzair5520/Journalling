@@ -60,6 +60,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.remote.AutofillCvdShownDto
+import com.example.model.AutofillTimestampCollision
 import com.example.model.BuiltInObservationField
 import com.example.model.CvdPointData
 import com.example.model.CvdSeriesCalculator
@@ -73,7 +75,9 @@ import com.example.model.ObservationValueType
 import com.example.model.OrderFlowFieldCatalog
 import com.example.model.OrderFlowInputValue
 import com.example.model.TradeFlowItem
+import com.example.model.TradeFlowSource
 import com.example.model.TradeSessionClassifier
+import com.example.ui.FootprintAutofillErrorKind
 import java.math.BigDecimal
 
 @Composable
@@ -91,6 +95,12 @@ fun OrderFlowSectionContent(
   isCvdEntryOverridden: Boolean,
   isCvdExitOverridden: Boolean,
   isCvdDirectionOverridden: Boolean,
+  isReadingFootprintChart: Boolean = false,
+  footprintAutofillError: FootprintAutofillErrorKind? = null,
+  aiDraftOrderFlowKeys: Set<String> = emptySet(),
+  aiAutofillWarnings: List<String> = emptyList(),
+  aiAutofillCvdShown: List<AutofillCvdShownDto> = emptyList(),
+  pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList(),
   formResetKey: Any,
   onFieldTextChange: (String, String) -> Unit,
   onFieldBoolChange: (String, Boolean?) -> Unit,
@@ -101,6 +111,13 @@ fun OrderFlowSectionContent(
   onSaveFootprintCandle: (String?, FootprintCandleData, String?) -> Unit,
   onDeleteFootprintCandle: (String) -> Unit,
   onCandleLimitReached: () -> Unit,
+  onRetryFootprintAutofill: () -> Unit = {},
+  onAcceptAllAiDrafts: () -> Unit = {},
+  onAcceptSelectedAiDrafts: (Set<String>, Boolean) -> Unit = { _, _ -> },
+  onDiscardAiDrafts: () -> Unit = {},
+  onResolveTimestampConflictReplace: (String) -> Unit = {},
+  onResolveTimestampConflictKeepBoth: (String) -> Unit = {},
+  onResolveTimestampConflictSkip: (String) -> Unit = {},
   onResetCvdEntryAuto: () -> Unit,
   onResetCvdExitAuto: () -> Unit,
   onResetCvdDirectionAuto: () -> Unit,
@@ -136,14 +153,15 @@ fun OrderFlowSectionContent(
       val builtIns = OrderFlowFieldCatalog.builtInBySection[section].orEmpty()
       val customs = customBySection[section].orEmpty()
       val flowItemCount = when (section) {
-        ObservationSection.FOOTPRINT -> footprintCandles.size
-        ObservationSection.CVD -> manualCvdPoints.size
-        ObservationSection.LIQUIDITY -> liquidityLevels.size
+        ObservationSection.FOOTPRINT -> footprintCandles.count { it.first.source != TradeFlowSource.AI_DRAFT }
+        ObservationSection.CVD -> manualCvdPoints.count { it.first.source != TradeFlowSource.AI_DRAFT }
+        ObservationSection.LIQUIDITY -> liquidityLevels.count { it.first.source != TradeFlowSource.AI_DRAFT }
         else -> 0
       }
-      val filledCount = remember(valuesByKey, builtIns, customs, flowItemCount) {
+      val filledCount = remember(valuesByKey, builtIns, customs, flowItemCount, aiDraftOrderFlowKeys) {
         builtIns.count { field ->
-          !(valuesByKey[field.key] ?: OrderFlowInputValue()).isEmptyFor(field.valueType)
+          field.key !in aiDraftOrderFlowKeys &&
+            !(valuesByKey[field.key] ?: OrderFlowInputValue()).isEmptyFor(field.valueType)
         } + customs.count { def ->
           !(valuesByKey[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType)
         } + flowItemCount
@@ -169,6 +187,12 @@ fun OrderFlowSectionContent(
         isCvdEntryOverridden = isCvdEntryOverridden,
         isCvdExitOverridden = isCvdExitOverridden,
         isCvdDirectionOverridden = isCvdDirectionOverridden,
+        isReadingFootprintChart = isReadingFootprintChart,
+        footprintAutofillError = footprintAutofillError,
+        aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
+        aiAutofillWarnings = aiAutofillWarnings,
+        aiAutofillCvdShown = aiAutofillCvdShown,
+        pendingTimestampConflicts = pendingTimestampConflicts,
         formResetKey = formResetKey,
         onFieldTextChange = onFieldTextChange,
         onFieldBoolChange = onFieldBoolChange,
@@ -179,6 +203,13 @@ fun OrderFlowSectionContent(
         onSaveFootprintCandle = onSaveFootprintCandle,
         onDeleteFootprintCandle = onDeleteFootprintCandle,
         onCandleLimitReached = onCandleLimitReached,
+        onRetryFootprintAutofill = onRetryFootprintAutofill,
+        onAcceptAllAiDrafts = onAcceptAllAiDrafts,
+        onAcceptSelectedAiDrafts = onAcceptSelectedAiDrafts,
+        onDiscardAiDrafts = onDiscardAiDrafts,
+        onResolveTimestampConflictReplace = onResolveTimestampConflictReplace,
+        onResolveTimestampConflictKeepBoth = onResolveTimestampConflictKeepBoth,
+        onResolveTimestampConflictSkip = onResolveTimestampConflictSkip,
         onResetCvdEntryAuto = onResetCvdEntryAuto,
         onResetCvdExitAuto = onResetCvdExitAuto,
         onResetCvdDirectionAuto = onResetCvdDirectionAuto,
@@ -213,6 +244,12 @@ private fun OrderFlowSubSectionCard(
   isCvdEntryOverridden: Boolean,
   isCvdExitOverridden: Boolean,
   isCvdDirectionOverridden: Boolean,
+  isReadingFootprintChart: Boolean,
+  footprintAutofillError: FootprintAutofillErrorKind?,
+  aiDraftOrderFlowKeys: Set<String>,
+  aiAutofillWarnings: List<String>,
+  aiAutofillCvdShown: List<AutofillCvdShownDto>,
+  pendingTimestampConflicts: List<AutofillTimestampCollision>,
   formResetKey: Any,
   onFieldTextChange: (String, String) -> Unit,
   onFieldBoolChange: (String, Boolean?) -> Unit,
@@ -223,6 +260,13 @@ private fun OrderFlowSubSectionCard(
   onSaveFootprintCandle: (String?, FootprintCandleData, String?) -> Unit,
   onDeleteFootprintCandle: (String) -> Unit,
   onCandleLimitReached: () -> Unit,
+  onRetryFootprintAutofill: () -> Unit,
+  onAcceptAllAiDrafts: () -> Unit,
+  onAcceptSelectedAiDrafts: (Set<String>, Boolean) -> Unit,
+  onDiscardAiDrafts: () -> Unit,
+  onResolveTimestampConflictReplace: (String) -> Unit,
+  onResolveTimestampConflictKeepBoth: (String) -> Unit,
+  onResolveTimestampConflictSkip: (String) -> Unit,
   onResetCvdEntryAuto: () -> Unit,
   onResetCvdExitAuto: () -> Unit,
   onResetCvdDirectionAuto: () -> Unit,
@@ -337,12 +381,25 @@ private fun OrderFlowSubSectionCard(
                 candles = footprintCandles,
                 tradeDateMillis = tradeDateMillis,
                 entryTimeMillis = entryTimeMillis,
+                isReadingChart = isReadingFootprintChart,
+                autofillError = footprintAutofillError,
+                aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
+                aiAutofillWarnings = aiAutofillWarnings,
+                aiAutofillCvdShown = aiAutofillCvdShown,
+                pendingTimestampConflicts = pendingTimestampConflicts,
                 formResetKey = formResetKey,
                 onFieldTextChange = onFieldTextChange,
                 onFieldBoolChange = onFieldBoolChange,
                 onSaveCandle = onSaveFootprintCandle,
                 onDeleteCandle = onDeleteFootprintCandle,
                 onLimitReached = onCandleLimitReached,
+                onRetryAutofill = onRetryFootprintAutofill,
+                onAcceptAllDrafts = onAcceptAllAiDrafts,
+                onAcceptSelectedDrafts = onAcceptSelectedAiDrafts,
+                onDiscardDrafts = onDiscardAiDrafts,
+                onResolveConflictReplace = onResolveTimestampConflictReplace,
+                onResolveConflictKeepBoth = onResolveTimestampConflictKeepBoth,
+                onResolveConflictSkip = onResolveTimestampConflictSkip,
               )
             }
             ObservationSection.CVD -> {

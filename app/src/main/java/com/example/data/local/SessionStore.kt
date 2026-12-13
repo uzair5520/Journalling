@@ -78,6 +78,10 @@ class SessionStore(private val context: Context) {
     prefs[KEY_AI_REVIEW_ENABLED] ?: false
   }
 
+  val aiChartReadingEnabledFlow: Flow<Boolean> = context.sessionDataStore.data.map { prefs ->
+    prefs[KEY_AI_CHART_READING_ENABLED] ?: false
+  }
+
   val aiReviewCacheJsonFlow: Flow<String?> = context.sessionDataStore.data.map { prefs ->
     prefs[KEY_AI_REVIEW_CACHE_JSON]
   }
@@ -196,6 +200,12 @@ class SessionStore(private val context: Context) {
   suspend fun setAiReviewEnabled(enabled: Boolean) {
     context.sessionDataStore.edit { prefs ->
       prefs[KEY_AI_REVIEW_ENABLED] = enabled
+    }
+  }
+
+  suspend fun setAiChartReadingEnabled(enabled: Boolean) {
+    context.sessionDataStore.edit { prefs ->
+      prefs[KEY_AI_CHART_READING_ENABLED] = enabled
     }
   }
 
@@ -359,6 +369,7 @@ class SessionStore(private val context: Context) {
     val KEY_AI_REFLECT_ENABLED = booleanPreferencesKey("ai_reflect_enabled")
     val KEY_AI_CAPTION_ENABLED = booleanPreferencesKey("ai_caption_enabled")
     val KEY_AI_REVIEW_ENABLED = booleanPreferencesKey("ai_review_enabled")
+    val KEY_AI_CHART_READING_ENABLED = booleanPreferencesKey("ai_chart_reading_enabled")
     val KEY_AI_REVIEW_CACHE_JSON = stringPreferencesKey("ai_review_cache_json")
     val KEY_APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
     val KEY_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")

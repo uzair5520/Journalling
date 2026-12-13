@@ -3,6 +3,7 @@ package com.example.model
 import android.annotation.SuppressLint
 import android.os.Build
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Calendar
@@ -259,6 +260,42 @@ object TradeSessionClassifier {
         clear()
         set(year, month.coerceIn(1, 12) - 1, dayOfMonth.coerceIn(1, 31), hour.coerceIn(0, 23), minute.coerceIn(0, 59), 0)
         set(Calendar.MILLISECOND, 0)
+      }.timeInMillis
+    }
+  }
+
+  @SuppressLint("NewApi")
+  fun fromZoneDatePlusDays(
+    year: Int,
+    month: Int,
+    dayOfMonth: Int,
+    addDays: Int,
+    hour: Int = 0,
+    minute: Int = 0,
+    zoneId: String = KARACHI_ZONE_ID,
+  ): Long {
+    val safeZone = sanitizeZoneId(zoneId)
+    return if (supportsJavaTime()) {
+      val baseDate = LocalDate.of(year, month.coerceIn(1, 12), dayOfMonth.coerceIn(1, 31))
+        .plusDays(addDays.toLong())
+      ZonedDateTime.of(
+        baseDate.year,
+        baseDate.monthValue,
+        baseDate.dayOfMonth,
+        hour.coerceIn(0, 23),
+        minute.coerceIn(0, 59),
+        0,
+        0,
+        ZoneId.of(safeZone),
+      ).toInstant().toEpochMilli()
+    } else {
+      Calendar.getInstance(TimeZone.getTimeZone(safeZone)).apply {
+        clear()
+        set(year, month.coerceIn(1, 12) - 1, dayOfMonth.coerceIn(1, 31), hour.coerceIn(0, 23), minute.coerceIn(0, 59), 0)
+        set(Calendar.MILLISECOND, 0)
+        if (addDays != 0) {
+          add(Calendar.DAY_OF_MONTH, addDays)
+        }
       }.timeInMillis
     }
   }

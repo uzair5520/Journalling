@@ -15,7 +15,7 @@ import retrofit2.http.POST
 import retrofit2.http.Query
 
 private const val TRADE_PHOTOS_SELECT_COLUMNS =
-  "id,trade_id,category,description,taken_time_millis,file_path,updated_at,is_deleted"
+  "id,trade_id,category,custom_label,description,taken_time_millis,file_path,updated_at,is_deleted"
 
 interface SupabaseTradePhotosApi {
   @GET("rest/v1/trade_photos")
@@ -45,6 +45,7 @@ data class RemoteTradePhotoDto(
   val id: String,
   val trade_id: String,
   val category: String,
+  val custom_label: String = "",
   val description: String? = null,
   val taken_time_millis: Long,
   val file_path: String,
@@ -57,6 +58,7 @@ object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
     "id",
     "trade_id",
     "category",
+    "custom_label",
     "description",
     "taken_time_millis",
     "file_path",
@@ -68,6 +70,7 @@ object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
     var id: String? = null
     var tradeId: String? = null
     var category: String? = null
+    var customLabel: String? = null
     var description: String? = null
     var takenTimeMillis: Long? = null
     var filePath: String? = null
@@ -80,11 +83,12 @@ object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
         0 -> id = reader.readNullableString()
         1 -> tradeId = reader.readNullableString()
         2 -> category = reader.readNullableString()
-        3 -> description = reader.readNullableString()
-        4 -> takenTimeMillis = reader.readNullableLong()
-        5 -> filePath = reader.readNullableString()
-        6 -> updatedAt = reader.readNullableLong()
-        7 -> isDeleted = reader.readNullableBoolean() ?: false
+        3 -> customLabel = reader.readNullableString()
+        4 -> description = reader.readNullableString()
+        5 -> takenTimeMillis = reader.readNullableLong()
+        6 -> filePath = reader.readNullableString()
+        7 -> updatedAt = reader.readNullableLong()
+        8 -> isDeleted = reader.readNullableBoolean() ?: false
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -97,6 +101,7 @@ object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
       id = id ?: throw JsonDataException("Missing required field 'id'"),
       trade_id = tradeId ?: throw JsonDataException("Missing required field 'trade_id'"),
       category = category ?: TradePhotoCategory.REFERENCE.name,
+      custom_label = customLabel ?: "",
       description = description,
       taken_time_millis = takenTimeMillis ?: 0L,
       file_path = filePath ?: "",
@@ -117,6 +122,7 @@ object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
       writer.name("id").value(value.id)
       writer.name("trade_id").value(value.trade_id)
       writer.name("category").value(value.category)
+      writer.name("custom_label").value(value.custom_label)
       writer.name("description").value(value.description)
       writer.name("taken_time_millis").value(value.taken_time_millis)
       writer.name("file_path").value(value.file_path)
@@ -158,21 +164,26 @@ object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
   }
 }
 
-fun RemoteTradePhotoDto.toDomain(localFilePath: String): TradePhoto = TradePhoto(
-  id = id,
-  tradeId = trade_id,
-  category = TradePhotoCategory.fromWire(category) ?: TradePhotoCategory.REFERENCE,
-  description = description,
-  takenTimeMillis = if (taken_time_millis > 0L) taken_time_millis else updated_at,
-  filePath = localFilePath,
-  updatedAt = updated_at,
-  isDeleted = is_deleted,
-)
+fun RemoteTradePhotoDto.toDomain(localFilePath: String): TradePhoto {
+  val parsedCategory = TradePhotoCategory.fromWire(category) ?: TradePhotoCategory.REFERENCE
+  return TradePhoto(
+    id = id,
+    tradeId = trade_id,
+    category = parsedCategory,
+    customLabel = TradePhotoCategory.normalizeCustomLabel(parsedCategory, custom_label),
+    description = description,
+    takenTimeMillis = if (taken_time_millis > 0L) taken_time_millis else updated_at,
+    filePath = localFilePath,
+    updatedAt = updated_at,
+    isDeleted = is_deleted,
+  )
+}
 
 fun TradePhoto.toRemoteDto(storagePath: String): RemoteTradePhotoDto = RemoteTradePhotoDto(
   id = id,
   trade_id = tradeId,
   category = category.name,
+  custom_label = TradePhotoCategory.normalizeCustomLabel(category, customLabel),
   description = description?.trim()?.ifEmpty { null },
   taken_time_millis = takenTimeMillis,
   file_path = storagePath,

@@ -373,7 +373,18 @@ data class FootprintCandleData(
   val stackedImbalance: String? = null,
   val unfinishedAuction: Boolean? = null,
   val notes: String? = null,
+  val aiConflict: Boolean = false,
+  val aiNeedsReview: Boolean = false,
+  val aiConflictFields: List<String> = emptyList(),
+  val aiConflictNote: String? = null,
 ) {
+  fun clearAiDraftFlags(): FootprintCandleData = copy(
+    aiConflict = false,
+    aiNeedsReview = false,
+    aiConflictFields = emptyList(),
+    aiConflictNote = null,
+  )
+
   fun hasAnyData(): Boolean =
     timeMillis != null ||
       !label.isNullOrBlank() ||
@@ -614,6 +625,10 @@ object FootprintCandleCodec {
     "stacked_imbalance",
     "unfinished_auction",
     "notes",
+    "ai_conflict",
+    "ai_needs_review",
+    "ai_conflict_fields",
+    "ai_conflict_note",
   )
 
   fun encode(candle: FootprintCandleData): String {
@@ -643,6 +658,17 @@ object FootprintCandleCodec {
       candle.stackedImbalance?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("stacked_imbalance").value(it) }
       candle.unfinishedAuction?.let { writer.name("unfinished_auction").value(it) }
       candle.notes?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("notes").value(it) }
+      if (candle.aiConflict) writer.name("ai_conflict").value(true)
+      if (candle.aiNeedsReview) writer.name("ai_needs_review").value(true)
+      if (candle.aiConflictFields.isNotEmpty()) {
+        writer.name("ai_conflict_fields")
+        writer.beginArray()
+        candle.aiConflictFields.forEach { writer.value(it) }
+        writer.endArray()
+      }
+      candle.aiConflictNote?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        writer.name("ai_conflict_note").value(it)
+      }
       writer.endObject()
     }
     return buffer.readUtf8()
@@ -672,6 +698,10 @@ object FootprintCandleCodec {
       var stackedImbalance: String? = null
       var unfinishedAuction: Boolean? = null
       var notes: String? = null
+      var aiConflict = false
+      var aiNeedsReview = false
+      val aiConflictFields = mutableListOf<String>()
+      var aiConflictNote: String? = null
 
       JsonReader.of(Buffer().writeUtf8(raw)).use { reader ->
         if (reader.peek() != JsonReader.Token.BEGIN_OBJECT) return FootprintCandleData()
@@ -699,6 +729,20 @@ object FootprintCandleCodec {
             18 -> stackedImbalance = reader.readNullableNonBlankString()
             19 -> unfinishedAuction = reader.readNullableBoolean()
             20 -> notes = reader.readNullableNonBlankString()
+            21 -> aiConflict = reader.readNullableBoolean() ?: false
+            22 -> aiNeedsReview = reader.readNullableBoolean() ?: false
+            23 -> {
+              if (reader.peek() == JsonReader.Token.BEGIN_ARRAY) {
+                reader.beginArray()
+                while (reader.hasNext()) {
+                  reader.readNullableNonBlankString()?.let(aiConflictFields::add)
+                }
+                reader.endArray()
+              } else {
+                reader.skipValue()
+              }
+            }
+            24 -> aiConflictNote = reader.readNullableNonBlankString()
             else -> {
               reader.skipName()
               reader.skipValue()
@@ -730,6 +774,10 @@ object FootprintCandleCodec {
         stackedImbalance = stackedImbalance,
         unfinishedAuction = unfinishedAuction,
         notes = notes,
+        aiConflict = aiConflict,
+        aiNeedsReview = aiNeedsReview,
+        aiConflictFields = aiConflictFields.distinct(),
+        aiConflictNote = aiConflictNote,
       )
     }.getOrDefault(FootprintCandleData())
   }
@@ -1018,6 +1066,13 @@ object CvdSeriesCalculator {
     )
   }
 
+  fun summarizeConfirmedCandles(candles: List<Pair<TradeFlowItem, FootprintCandleData>>): CandleSeriesSummary =
+    summarizeCandles(
+      candles
+        .filter { !it.first.isDeleted && it.first.source != TradeFlowSource.AI_DRAFT }
+        .map { it.second },
+    )
+
   fun buildSeries(
     candles: List<Pair<TradeFlowItem, FootprintCandleData>>,
     manualPoints: List<Pair<TradeFlowItem, CvdPointData>>,
@@ -1025,6 +1080,7 @@ object CvdSeriesCalculator {
     var running = BigDecimal.ZERO
     val candlePoints = mutableListOf<CvdChartPoint>()
     for ((item, candle) in candles) {
+      if (item.source == TradeFlowSource.AI_DRAFT) continue
       val shown = candle.cvdShown
       val delta = candle.delta
       if (shown != null) {
@@ -1054,6 +1110,7 @@ object CvdSeriesCalculator {
     }
 
     return manualPoints.mapNotNull { (item, point) ->
+      if (item.source == TradeFlowSource.AI_DRAFT) return@mapNotNull null
       val v = point.value ?: return@mapNotNull null
       CvdChartPoint(
         id = item.id,

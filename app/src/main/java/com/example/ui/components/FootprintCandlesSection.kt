@@ -28,14 +28,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,7 +75,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -80,6 +89,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.remote.AutofillCvdShownDto
+import com.example.model.AutofillTimestampCollision
 import com.example.model.BuiltInObservationField
 import com.example.model.CHART_TIMEZONE_PRESETS
 import com.example.model.CvdSeriesCalculator
@@ -93,7 +104,9 @@ import com.example.model.OrderFlowInputValue
 import com.example.model.OrderFlowNumberParser
 import com.example.model.TradeCalculator
 import com.example.model.TradeFlowItem
+import com.example.model.TradeFlowSource
 import com.example.model.TradeSessionClassifier
+import com.example.ui.FootprintAutofillErrorKind
 import com.example.ui.theme.LocalTradeColors
 import java.math.BigDecimal
 
@@ -118,12 +131,25 @@ fun FootprintCandlesSection(
   candles: List<Pair<TradeFlowItem, FootprintCandleData>>,
   tradeDateMillis: Long,
   entryTimeMillis: Long?,
+  isReadingChart: Boolean = false,
+  autofillError: FootprintAutofillErrorKind? = null,
+  aiDraftOrderFlowKeys: Set<String> = emptySet(),
+  aiAutofillWarnings: List<String> = emptyList(),
+  aiAutofillCvdShown: List<AutofillCvdShownDto> = emptyList(),
+  pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList(),
   formResetKey: Any = 0,
   onFieldTextChange: (String, String) -> Unit,
   onFieldBoolChange: (String, Boolean?) -> Unit,
   onSaveCandle: (editingItemId: String?, candle: FootprintCandleData, replaceExistingItemId: String?) -> Unit,
   onDeleteCandle: (itemId: String) -> Unit,
   onLimitReached: () -> Unit,
+  onRetryAutofill: () -> Unit = {},
+  onAcceptAllDrafts: () -> Unit = {},
+  onAcceptSelectedDrafts: (Set<String>, Boolean) -> Unit = { _, _ -> },
+  onDiscardDrafts: () -> Unit = {},
+  onResolveConflictReplace: (String) -> Unit = {},
+  onResolveConflictKeepBoth: (String) -> Unit = {},
+  onResolveConflictSkip: (String) -> Unit = {},
 ) {
   val tradeColors = LocalTradeColors.current
   val effectiveTimezone = remember(valuesByKey[OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEZONE]?.textValue) {
@@ -135,10 +161,151 @@ fun FootprintCandlesSection(
   var showTimezoneDialog by rememberSaveable { mutableStateOf(false) }
   var showCandleSheet by rememberSaveable { mutableStateOf(false) }
   var editingCandleItemId by rememberSaveable { mutableStateOf<String?>(null) }
+  var showReviewDraftsSheet by rememberSaveable { mutableStateOf(false) }
+  var showConflictDialog by rememberSaveable { mutableStateOf(false) }
+
+  val draftCandles = remember(candles) {
+    candles.filter { it.first.source == TradeFlowSource.AI_DRAFT }
+  }
+  val hasAnyAiDrafts = draftCandles.isNotEmpty() || aiDraftOrderFlowKeys.isNotEmpty()
+
+  if (isReadingChart) {
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("of_fp_reading_chip"),
+      color = MaterialTheme.colorScheme.secondaryContainer,
+      shape = RoundedCornerShape(999.dp),
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        CircularProgressIndicator(
+          modifier = Modifier.size(14.dp),
+          strokeWidth = 2.dp,
+          color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        Text(
+          text = stringResource(R.string.of_fp_reading_chart),
+          style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+          color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+      }
+    }
+  } else if (autofillError != null) {
+    val errorTextRes = when (autofillError) {
+      FootprintAutofillErrorKind.OFFLINE -> R.string.of_fp_reading_offline
+      FootprintAutofillErrorKind.SIGNED_OUT -> R.string.of_fp_reading_signed_out
+      FootprintAutofillErrorKind.FAILED,
+      FootprintAutofillErrorKind.NOT_CONFIGURED,
+      FootprintAutofillErrorKind.IMAGE_PREP_FAILED,
+      -> R.string.of_fp_reading_failed
+    }
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(999.dp))
+        .clickable(onClick = onRetryAutofill)
+        .testTag("of_fp_retry_chip"),
+      color = MaterialTheme.colorScheme.errorContainer,
+      shape = RoundedCornerShape(999.dp),
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .defaultMinSize(minHeight = 40.dp)
+          .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          modifier = Modifier.weight(1f),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.WarningAmber,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.size(16.dp),
+          )
+          Text(
+            text = stringResource(errorTextRes),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Refresh,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.size(15.dp),
+          )
+          Text(
+            text = stringResource(R.string.of_fp_reading_retry),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onErrorContainer,
+          )
+        }
+      }
+    }
+  }
+
+  if (pendingTimestampConflicts.isNotEmpty()) {
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("of_fp_conflict_banner"),
+      color = MaterialTheme.colorScheme.errorContainer,
+      shape = MaterialTheme.shapes.small,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.WarningAmber,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onErrorContainer,
+          modifier = Modifier.size(18.dp),
+        )
+        Text(
+          text = stringResource(R.string.of_fp_ai_conflict_banner, pendingTimestampConflicts.size),
+          style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+          color = MaterialTheme.colorScheme.onErrorContainer,
+          modifier = Modifier.weight(1f),
+        )
+        TextButton(
+          onClick = { showConflictDialog = true },
+          modifier = Modifier.testTag("of_fp_conflict_resolve_button"),
+        ) {
+          Text(
+            text = stringResource(R.string.of_fp_ai_conflict_resolve),
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+      }
+    }
+  }
 
   val currentSource = valuesByKey[OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_SOURCE]?.textValue.orEmpty()
   val currentScope = valuesByKey[OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_SCOPE]?.textValue.orEmpty()
   val currentTimeframe = valuesByKey[OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEFRAME]?.textValue.orEmpty()
+  val isScopeDraft = OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_SCOPE in aiDraftOrderFlowKeys
+  val isTimeframeDraft = OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEFRAME in aiDraftOrderFlowKeys
   val isPresetTimeframe = currentTimeframe.isNotEmpty() &&
     FOOTPRINT_TIMEFRAME_PRESETS.any { it.equals(currentTimeframe, ignoreCase = true) }
   var showCustomTimeframeField by rememberSaveable(currentTimeframe) {
@@ -176,70 +343,74 @@ fun FootprintCandlesSection(
       }
     }
 
-    DebouncedOutlinedTextField(
-      value = currentScope,
-      onCommit = { onFieldTextChange(OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_SCOPE, it) },
-      resetKey = formResetKey,
-      label = { Text(text = stringResource(R.string.of_fp_chart_scope)) },
-      placeholder = { Text(text = stringResource(R.string.of_fp_chart_scope_hint)) },
-      singleLine = true,
-      modifier = Modifier
-        .fillMaxWidth()
-        .testTag("of_field_${OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_SCOPE}"),
-    )
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Text(
-        text = stringResource(R.string.of_fp_chart_timeframe),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    AiDraftPrefillWrapper(isDraft = isScopeDraft) {
+      DebouncedOutlinedTextField(
+        value = currentScope,
+        onCommit = { onFieldTextChange(OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_SCOPE, it) },
+        resetKey = formResetKey,
+        label = { Text(text = stringResource(R.string.of_fp_chart_scope)) },
+        placeholder = { Text(text = stringResource(R.string.of_fp_chart_scope_hint)) },
+        singleLine = true,
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("of_field_${OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_SCOPE}"),
       )
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        FOOTPRINT_TIMEFRAME_PRESETS.forEach { preset ->
-          val selected = currentTimeframe.equals(preset, ignoreCase = true)
+    }
+
+    AiDraftPrefillWrapper(isDraft = isTimeframeDraft) {
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+          text = stringResource(R.string.of_fp_chart_timeframe),
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          FOOTPRINT_TIMEFRAME_PRESETS.forEach { preset ->
+            val selected = currentTimeframe.equals(preset, ignoreCase = true)
+            FilterChip(
+              selected = selected,
+              onClick = {
+                showCustomTimeframeField = false
+                onFieldTextChange(
+                  OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEFRAME,
+                  if (selected) "" else preset,
+                )
+              },
+              label = { Text(text = preset) },
+              modifier = Modifier.testTag("of_fp_tf_$preset"),
+            )
+          }
           FilterChip(
-            selected = selected,
+            selected = showCustomTimeframeField,
             onClick = {
-              showCustomTimeframeField = false
-              onFieldTextChange(
-                OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEFRAME,
-                if (selected) "" else preset,
-              )
+              if (showCustomTimeframeField) {
+                showCustomTimeframeField = false
+                if (!isPresetTimeframe) {
+                  onFieldTextChange(OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEFRAME, "")
+                }
+              } else {
+                showCustomTimeframeField = true
+              }
             },
-            label = { Text(text = preset) },
-            modifier = Modifier.testTag("of_fp_tf_$preset"),
+            label = { Text(text = stringResource(R.string.of_fp_chart_timeframe_custom)) },
+            modifier = Modifier.testTag("of_fp_tf_custom"),
           )
         }
-        FilterChip(
-          selected = showCustomTimeframeField,
-          onClick = {
-            if (showCustomTimeframeField) {
-              showCustomTimeframeField = false
-              if (!isPresetTimeframe) {
-                onFieldTextChange(OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEFRAME, "")
-              }
-            } else {
-              showCustomTimeframeField = true
-            }
-          },
-          label = { Text(text = stringResource(R.string.of_fp_chart_timeframe_custom)) },
-          modifier = Modifier.testTag("of_fp_tf_custom"),
-        )
-      }
-      if (showCustomTimeframeField) {
-        DebouncedOutlinedTextField(
-          value = currentTimeframe,
-          onCommit = { onFieldTextChange(OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEFRAME, it) },
-          resetKey = formResetKey,
-          label = { Text(text = stringResource(R.string.of_fp_chart_timeframe_custom_label)) },
-          singleLine = true,
-          modifier = Modifier
-            .fillMaxWidth()
-            .testTag("of_fp_tf_custom_input"),
-        )
+        if (showCustomTimeframeField) {
+          DebouncedOutlinedTextField(
+            value = currentTimeframe,
+            onCommit = { onFieldTextChange(OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEFRAME, it) },
+            resetKey = formResetKey,
+            label = { Text(text = stringResource(R.string.of_fp_chart_timeframe_custom_label)) },
+            singleLine = true,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("of_fp_tf_custom_input"),
+          )
+        }
       }
     }
 
@@ -290,9 +461,9 @@ fun FootprintCandlesSection(
 
   HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-  // 2. Candle header + summary + Add candle button
+  // 2. Candle header + summary (confirmed only) + Add candle button
   val summary = remember(candles) {
-    CvdSeriesCalculator.summarizeCandles(candles.map { it.second })
+    CvdSeriesCalculator.summarizeConfirmedCandles(candles)
   }
   val deltaColor = when {
     summary.totalDelta == null -> MaterialTheme.colorScheme.onSurface
@@ -387,6 +558,16 @@ fun FootprintCandlesSection(
     }
   }
 
+  // AI Drafts banner ("Accept all", "Review", "Discard drafts")
+  if (hasAnyAiDrafts) {
+    AiDraftsBanner(
+      draftCandleCount = draftCandles.size,
+      onAcceptAll = onAcceptAllDrafts,
+      onReview = { showReviewDraftsSheet = true },
+      onDiscard = onDiscardDrafts,
+    )
+  }
+
   // 3. CoinGlass-style horizontally scrollable candle table
   if (candles.isEmpty()) {
     Surface(
@@ -419,17 +600,19 @@ fun FootprintCandlesSection(
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     scalarFields.forEach { field ->
       val currentValue = valuesByKey[field.key] ?: OrderFlowInputValue()
-      OrderFlowFieldControl(
-        fieldKey = field.key,
-        label = stringResource(field.labelRes),
-        valueType = field.valueType,
-        choices = field.choices,
-        multiline = field.multiline,
-        currentValue = currentValue,
-        resetKey = formResetKey,
-        onTextChange = { text -> onFieldTextChange(field.key, text) },
-        onBoolChange = { bool -> onFieldBoolChange(field.key, bool) },
-      )
+      AiDraftPrefillWrapper(isDraft = field.key in aiDraftOrderFlowKeys) {
+        OrderFlowFieldControl(
+          fieldKey = field.key,
+          label = stringResource(field.labelRes),
+          valueType = field.valueType,
+          choices = field.choices,
+          multiline = field.multiline,
+          currentValue = currentValue,
+          resetKey = formResetKey,
+          onTextChange = { text -> onFieldTextChange(field.key, text) },
+          onBoolChange = { bool -> onFieldBoolChange(field.key, bool) },
+        )
+      }
     }
   }
 
@@ -444,10 +627,51 @@ fun FootprintCandlesSection(
     )
   }
 
+  if (showReviewDraftsSheet && hasAnyAiDrafts) {
+    ReviewFootprintDraftsSheet(
+      draftCandles = draftCandles,
+      chartTimezone = effectiveTimezone,
+      aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
+      valuesByKey = valuesByKey,
+      warnings = aiAutofillWarnings,
+      cvdShown = aiAutofillCvdShown,
+      onDismiss = { showReviewDraftsSheet = false },
+      onEditCandle = { itemId ->
+        editingCandleItemId = itemId
+        showCandleSheet = true
+      },
+      onAcceptSelected = { selectedIds, acceptPrefills ->
+        showReviewDraftsSheet = false
+        onAcceptSelectedDrafts(selectedIds, acceptPrefills)
+      },
+      onDiscardDrafts = {
+        showReviewDraftsSheet = false
+        onDiscardDrafts()
+      },
+    )
+  }
+
+  val activeConflict = if (showConflictDialog) pendingTimestampConflicts.firstOrNull() else null
+  if (activeConflict != null) {
+    val existingCandle = candles.firstOrNull { it.first.id == activeConflict.existingItemId }?.second
+    val canKeepBoth = candles.size < MAX_FOOTPRINT_CANDLES_PER_TRADE
+    TimestampConflictDialog(
+      conflict = activeConflict,
+      existingCandle = existingCandle,
+      canKeepBoth = canKeepBoth,
+      remainingCount = pendingTimestampConflicts.size,
+      onDismiss = { showConflictDialog = false },
+      onReplace = { onResolveConflictReplace(activeConflict.id) },
+      onKeepBoth = { onResolveConflictKeepBoth(activeConflict.id) },
+      onSkip = { onResolveConflictSkip(activeConflict.id) },
+    )
+  }
+
   if (showCandleSheet) {
     val editingPair = editingCandleItemId?.let { id -> candles.firstOrNull { it.first.id == id } }
     AddEditFootprintCandleSheet(
       editingItemId = editingPair?.first?.id,
+      isEditingAiDraft = editingPair?.first?.source == TradeFlowSource.AI_DRAFT,
       initialCandle = editingPair?.second ?: FootprintCandleData(),
       existingCandles = candles,
       chartTimezone = effectiveTimezone,
@@ -540,6 +764,13 @@ private fun CoinGlassCandleTable(
 
       VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+      val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
+      val headerBg = MaterialTheme.colorScheme.surfaceContainer
+      val draftOutlineColor = MaterialTheme.colorScheme.tertiary
+      val conflictOutlineColor = MaterialTheme.colorScheme.error
+      val conflictCellBg = lerp(surfaceLow, MaterialTheme.colorScheme.error, 0.22f)
+      val reviewCellBg = lerp(surfaceLow, MaterialTheme.colorScheme.tertiary, 0.16f)
+
       LazyRow(
         modifier = Modifier.weight(1f),
       ) {
@@ -547,39 +778,74 @@ private fun CoinGlassCandleTable(
           items = candles,
           key = { it.first.id },
         ) { (item, candle) ->
+          val isDraft = item.source == TradeFlowSource.AI_DRAFT
           val timeText = candle.timeMillis?.let {
             TradeSessionClassifier.formatTimeInZone(it, timezoneId)
           } ?: TradeCalculator.MISSING_DISPLAY
           val buySellSplit = remember(candle) {
             CvdSeriesCalculator.computeBuySellSplit(candle)
           }
+          val colBorderColor = if (candle.aiConflict) conflictOutlineColor else draftOutlineColor
 
           Row {
             Column(
               modifier = Modifier
                 .width(TABLE_CANDLE_COL_WIDTH)
+                .then(
+                  if (isDraft) {
+                    Modifier.drawBehind {
+                      val strokePx = 1.5.dp.toPx()
+                      drawRect(
+                        color = colBorderColor,
+                        style = Stroke(
+                          width = strokePx,
+                          pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                        ),
+                      )
+                    }
+                  } else {
+                    Modifier
+                  },
+                )
                 .clickable { onCandleClick(item.id) }
                 .testTag("of_fp_candle_col_${item.id}"),
             ) {
-              // Header: candle time in chart timezone (+ optional label)
+              // Header: candle time in chart timezone (+ AI sparkle / label)
+              val timeConflict = isDraft &&
+                (candle.matchesExactConflictField("time_hhmm", "time") || candle.timeMillis == null)
               Column(
                 modifier = Modifier
                   .fillMaxWidth()
                   .height(TABLE_HEADER_HEIGHT)
-                  .background(MaterialTheme.colorScheme.surfaceContainer)
+                  .background(if (timeConflict) conflictCellBg else headerBg)
                   .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
               ) {
-                Text(
-                  text = timeText,
-                  style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum",
-                  ),
-                  color = MaterialTheme.colorScheme.onSurface,
-                  maxLines = 1,
-                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                  if (isDraft) {
+                    Icon(
+                      imageVector = Icons.Outlined.AutoAwesome,
+                      contentDescription = stringResource(R.string.of_fp_ai_draft_badge),
+                      tint = if (candle.aiConflict) conflictOutlineColor else draftOutlineColor,
+                      modifier = Modifier
+                        .size(12.dp)
+                        .testTag("of_fp_candle_sparkle_${item.id}"),
+                    )
+                  }
+                  Text(
+                    text = timeText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                      fontWeight = FontWeight.SemiBold,
+                      fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                  )
+                }
                 if (!candle.label.isNullOrBlank()) {
                   Text(
                     text = candle.label,
@@ -588,27 +854,62 @@ private fun CoinGlassCandleTable(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
+                } else if (isDraft && (candle.aiConflict || candle.aiNeedsReview)) {
+                  Text(
+                    text = stringResource(
+                      if (candle.aiConflict) {
+                        R.string.of_fp_ai_review_conflict_tag
+                      } else {
+                        R.string.of_fp_ai_review_needs_review
+                      },
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (candle.aiConflict) conflictOutlineColor else draftOutlineColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
                 }
               }
               HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+              fun cellTint(isFieldConflict: Boolean, isNullValue: Boolean): Color = when {
+                !isDraft -> Color.Transparent
+                isFieldConflict -> conflictCellBg
+                candle.aiNeedsReview && isNullValue -> reviewCellBg
+                else -> Color.Transparent
+              }
+
               TableValueCell(
                 text = OrderFlowNumberParser.formatCompact(candle.volume, approx = candle.volumeIsApprox),
+                backgroundColor = cellTint(
+                  candle.matchesExactConflictField("volume", "vol"),
+                  candle.volume == null,
+                ),
                 style = valueStyle,
               )
 
               TableValueCell(
                 text = OrderFlowNumberParser.formatSignedCompact(candle.delta),
                 textColor = signedCellColor(candle.delta, tradeColors.profit, tradeColors.loss),
+                backgroundColor = cellTint(
+                  candle.matchesExactConflictField("delta"),
+                  candle.delta == null,
+                ),
                 style = valueStyle.copy(fontWeight = FontWeight.SemiBold),
               )
 
-              val heatBg = deltaPctHeatBackground(
-                deltaPct = candle.deltaPct,
-                surfaceColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                profitColor = tradeColors.profit,
-                lossColor = tradeColors.loss,
-              )
+              val deltaPctConflict = isDraft && candle.matchesExactConflictField("delta_pct", "delta%")
+              val deltaPctMissingWarn = isDraft && candle.aiNeedsReview && candle.deltaPct == null
+              val heatBg = when {
+                deltaPctConflict -> conflictCellBg
+                deltaPctMissingWarn -> reviewCellBg
+                else -> deltaPctHeatBackground(
+                  deltaPct = candle.deltaPct,
+                  surfaceColor = surfaceLow,
+                  profitColor = tradeColors.profit,
+                  lossColor = tradeColors.loss,
+                )
+              }
               TableValueCell(
                 text = OrderFlowNumberParser.formatPercent(candle.deltaPct),
                 textColor = signedCellColor(candle.deltaPct, tradeColors.profit, tradeColors.loss),
@@ -619,27 +920,47 @@ private fun CoinGlassCandleTable(
               TableValueCell(
                 text = OrderFlowNumberParser.formatSignedCompact(candle.maxDelta),
                 textColor = signedCellColor(candle.maxDelta, tradeColors.profit, tradeColors.loss),
+                backgroundColor = cellTint(
+                  candle.matchesExactConflictField("max_delta"),
+                  candle.maxDelta == null,
+                ),
                 style = valueStyle,
               )
 
               TableValueCell(
                 text = OrderFlowNumberParser.formatSignedCompact(candle.minDelta),
                 textColor = signedCellColor(candle.minDelta, tradeColors.profit, tradeColors.loss),
+                backgroundColor = cellTint(
+                  candle.matchesExactConflictField("min_delta"),
+                  candle.minDelta == null,
+                ),
                 style = valueStyle,
               )
 
               TableValueCell(
                 text = OrderFlowNumberParser.formatCompact(candle.trades),
+                backgroundColor = cellTint(
+                  candle.matchesExactConflictField("trades"),
+                  candle.trades == null,
+                ),
                 style = valueStyle,
               )
 
               TableValueCell(
                 text = OrderFlowNumberParser.formatCompact(candle.avgSize),
+                backgroundColor = cellTint(
+                  candle.matchesExactConflictField("avg_size"),
+                  candle.avgSize == null,
+                ),
                 style = valueStyle,
               )
 
               TableValueCell(
                 text = OrderFlowNumberParser.formatCompact(candle.buySellRatio),
+                backgroundColor = cellTint(
+                  candle.matchesExactConflictField("buy_sell_ratio", "bs_ratio"),
+                  candle.buySellRatio == null,
+                ),
                 style = valueStyle,
               )
 
@@ -792,10 +1113,520 @@ private fun deltaPctHeatBackground(
   return lerp(surfaceColor, if (cmp > 0) profitColor else lossColor, fraction)
 }
 
+private fun FootprintCandleData.matchesExactConflictField(vararg candidates: String): Boolean {
+  if (aiConflictFields.isEmpty()) return false
+  return aiConflictFields.any { raw ->
+    val norm = raw.trim().lowercase().replace('-', '_').replace(' ', '_')
+    candidates.any { it == norm }
+  }
+}
+
+@Composable
+private fun AiDraftPrefillWrapper(
+  isDraft: Boolean,
+  content: @Composable () -> Unit,
+) {
+  if (!isDraft) {
+    content()
+    return
+  }
+  val outlineColor = MaterialTheme.colorScheme.tertiary
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .drawBehind {
+        val strokePx = 1.5.dp.toPx()
+        val radiusPx = 10.dp.toPx()
+        drawRoundRect(
+          color = outlineColor,
+          style = Stroke(
+            width = strokePx,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+          ),
+          cornerRadius = CornerRadius(radiusPx, radiusPx),
+        )
+      }
+      .padding(8.dp),
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.AutoAwesome,
+          contentDescription = null,
+          tint = outlineColor,
+          modifier = Modifier.size(13.dp),
+        )
+        Text(
+          text = stringResource(R.string.of_fp_ai_draft_badge),
+          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+          color = outlineColor,
+        )
+      }
+      content()
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AiDraftsBanner(
+  draftCandleCount: Int,
+  onAcceptAll: () -> Unit,
+  onReview: () -> Unit,
+  onDiscard: () -> Unit,
+) {
+  val tertiary = MaterialTheme.colorScheme.tertiary
+  val bg = lerp(MaterialTheme.colorScheme.surfaceContainer, tertiary, 0.12f)
+  Surface(
+    modifier = Modifier
+      .fillMaxWidth()
+      .drawBehind {
+        val strokePx = 1.5.dp.toPx()
+        val radiusPx = 10.dp.toPx()
+        drawRoundRect(
+          color = tertiary,
+          style = Stroke(
+            width = strokePx,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+          ),
+          cornerRadius = CornerRadius(radiusPx, radiusPx),
+        )
+      }
+      .testTag("of_fp_ai_draft_banner"),
+    color = bg,
+    shape = MaterialTheme.shapes.small,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.AutoAwesome,
+          contentDescription = null,
+          tint = tertiary,
+          modifier = Modifier.size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.of_fp_ai_draft_banner_title),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = if (draftCandleCount > 0) {
+              stringResource(R.string.of_fp_ai_draft_banner_counts, draftCandleCount)
+            } else {
+              stringResource(R.string.of_fp_ai_draft_banner_prefills_only)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Button(
+          onClick = onAcceptAll,
+          modifier = Modifier
+            .defaultMinSize(minHeight = 40.dp)
+            .testTag("of_fp_ai_accept_all_button"),
+        ) {
+          Text(text = stringResource(R.string.of_fp_ai_draft_accept_all))
+        }
+        OutlinedButton(
+          onClick = onReview,
+          modifier = Modifier
+            .defaultMinSize(minHeight = 40.dp)
+            .testTag("of_fp_ai_review_button"),
+        ) {
+          Text(text = stringResource(R.string.of_fp_ai_draft_review))
+        }
+        TextButton(
+          onClick = onDiscard,
+          colors = ButtonDefaults.textButtonColors(
+            contentColor = MaterialTheme.colorScheme.error,
+          ),
+          modifier = Modifier
+            .defaultMinSize(minHeight = 40.dp)
+            .testTag("of_fp_ai_discard_button"),
+        ) {
+          Text(text = stringResource(R.string.of_fp_ai_draft_discard))
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun TimestampConflictDialog(
+  conflict: AutofillTimestampCollision,
+  existingCandle: FootprintCandleData?,
+  canKeepBoth: Boolean,
+  remainingCount: Int,
+  onDismiss: () -> Unit,
+  onReplace: () -> Unit,
+  onKeepBoth: () -> Unit,
+  onSkip: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = {
+      Text(
+        text = if (remainingCount > 1) {
+          "${stringResource(R.string.of_fp_ai_conflict_dialog_title)} ($remainingCount)"
+        } else {
+          stringResource(R.string.of_fp_ai_conflict_dialog_title)
+        },
+      )
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = stringResource(R.string.of_fp_ai_conflict_dialog_body, conflict.timeLabel),
+          style = MaterialTheme.typography.bodySmall,
+        )
+        if (existingCandle != null) {
+          Text(
+            text = "Existing: Vol ${OrderFlowNumberParser.formatCompact(existingCandle.volume, existingCandle.volumeIsApprox)}, " +
+              "Δ ${OrderFlowNumberParser.formatSignedCompact(existingCandle.delta)}, " +
+              "Δ% ${OrderFlowNumberParser.formatPercent(existingCandle.deltaPct)}",
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Text(
+          text = "Scanned: Vol ${OrderFlowNumberParser.formatCompact(conflict.scannedCandle.volume, conflict.scannedCandle.volumeIsApprox)}, " +
+            "Δ ${OrderFlowNumberParser.formatSignedCompact(conflict.scannedCandle.delta)}, " +
+            "Δ% ${OrderFlowNumberParser.formatPercent(conflict.scannedCandle.deltaPct)}",
+          style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = onReplace,
+        modifier = Modifier.testTag("of_fp_conflict_replace_button"),
+      ) {
+        Text(text = stringResource(R.string.of_fp_ai_conflict_replace))
+      }
+    },
+    dismissButton = {
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextButton(
+          onClick = onSkip,
+          modifier = Modifier.testTag("of_fp_conflict_skip_button"),
+        ) {
+          Text(text = stringResource(R.string.of_fp_ai_conflict_skip))
+        }
+        if (canKeepBoth) {
+          TextButton(
+            onClick = onKeepBoth,
+            modifier = Modifier.testTag("of_fp_conflict_keep_both_button"),
+          ) {
+            Text(text = stringResource(R.string.of_fp_ai_conflict_keep_both))
+          }
+        }
+      }
+    },
+  )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReviewFootprintDraftsSheet(
+  draftCandles: List<Pair<TradeFlowItem, FootprintCandleData>>,
+  chartTimezone: String,
+  aiDraftOrderFlowKeys: Set<String>,
+  valuesByKey: Map<String, OrderFlowInputValue>,
+  warnings: List<String>,
+  cvdShown: List<AutofillCvdShownDto>,
+  onDismiss: () -> Unit,
+  onEditCandle: (String) -> Unit,
+  onAcceptSelected: (selectedCandleIds: Set<String>, acceptPrefills: Boolean) -> Unit,
+  onDiscardDrafts: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val draftIds = remember(draftCandles) { draftCandles.map { it.first.id } }
+  var selectedIds by remember(draftIds) { mutableStateOf(draftIds.toSet()) }
+  var acceptPrefills by remember(aiDraftOrderFlowKeys) {
+    mutableStateOf(aiDraftOrderFlowKeys.isNotEmpty())
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .imePadding()
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 20.dp, vertical = 8.dp)
+        .testTag("of_fp_review_drafts_sheet"),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Text(
+        text = stringResource(R.string.of_fp_ai_review_title),
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = stringResource(R.string.of_fp_ai_review_subtitle),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      draftCandles.forEach { (item, candle) ->
+        val checked = item.id in selectedIds
+        val timeText = candle.timeMillis?.let {
+          TradeSessionClassifier.formatTimeInZone(it, chartTimezone)
+        } ?: TradeCalculator.MISSING_DISPLAY
+        Surface(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable { onEditCandle(item.id) }
+            .testTag("of_fp_review_row_${item.id}"),
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.small,
+          border = BorderStroke(
+            width = 1.dp,
+            color = if (candle.aiConflict) {
+              MaterialTheme.colorScheme.error
+            } else {
+              MaterialTheme.colorScheme.outlineVariant
+            },
+          ),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Checkbox(
+              checked = checked,
+              onCheckedChange = { isChecked ->
+                selectedIds = if (isChecked) selectedIds + item.id else selectedIds - item.id
+              },
+              modifier = Modifier.testTag("of_fp_review_check_${item.id}"),
+            )
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Text(
+                  text = timeText,
+                  style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                  ),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (candle.aiConflict) {
+                  Text(
+                    text = stringResource(R.string.of_fp_ai_review_conflict_tag),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                  )
+                } else if (candle.aiNeedsReview) {
+                  Text(
+                    text = stringResource(R.string.of_fp_ai_review_needs_review),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                  )
+                }
+              }
+              Text(
+                text = "Vol ${OrderFlowNumberParser.formatCompact(candle.volume, candle.volumeIsApprox)} · " +
+                  "Δ ${OrderFlowNumberParser.formatSignedCompact(candle.delta)} · " +
+                  "Δ% ${OrderFlowNumberParser.formatPercent(candle.deltaPct)} · " +
+                  "Tr ${OrderFlowNumberParser.formatCompact(candle.trades)}",
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              if (!candle.aiConflictNote.isNullOrBlank()) {
+                Text(
+                  text = candle.aiConflictNote,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      if (aiDraftOrderFlowKeys.isNotEmpty()) {
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.small,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Checkbox(
+              checked = acceptPrefills,
+              onCheckedChange = { acceptPrefills = it },
+              modifier = Modifier.testTag("of_fp_review_prefills_check"),
+            )
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+              Text(
+                text = stringResource(R.string.of_fp_ai_review_prefills_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              aiDraftOrderFlowKeys.forEach { key ->
+                val valText = valuesByKey[key]?.textValue.orEmpty()
+                if (valText.isNotBlank()) {
+                  val labelRes = when (key) {
+                    OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_SCOPE -> R.string.of_fp_chart_scope
+                    OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEFRAME -> R.string.of_fp_chart_timeframe
+                    OrderFlowFieldCatalog.KEY_FOOTPRINT_NAKED_POC_LEVELS -> R.string.of_footprint_naked_poc_levels
+                    else -> R.string.of_fp_ai_draft_badge
+                  }
+                  Text(
+                    text = "${stringResource(labelRes)}: $valText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (cvdShown.isNotEmpty()) {
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          shape = MaterialTheme.shapes.small,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.of_fp_ai_review_cvd_shown_title),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            cvdShown.forEach { entry ->
+              val prefix = entry.image?.trim()?.takeIf { it.isNotEmpty() }?.let { "$it: " }.orEmpty()
+              val value = entry.value?.trim().orEmpty()
+              if (value.isNotEmpty() || prefix.isNotEmpty()) {
+                Text(
+                  text = "$prefix$value",
+                  style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      if (warnings.isNotEmpty()) {
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          shape = MaterialTheme.shapes.small,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.of_fp_ai_review_warnings_title),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            warnings.forEach { warn ->
+              Text(
+                text = "• $warn",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      }
+
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = 4.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        TextButton(
+          onClick = onDiscardDrafts,
+          colors = ButtonDefaults.textButtonColors(
+            contentColor = MaterialTheme.colorScheme.error,
+          ),
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        ) {
+          Text(text = stringResource(R.string.of_fp_ai_draft_discard))
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        TextButton(
+          onClick = onDismiss,
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        ) {
+          Text(text = stringResource(R.string.action_cancel))
+        }
+        Button(
+          onClick = { onAcceptSelected(selectedIds, acceptPrefills) },
+          enabled = selectedIds.isNotEmpty() || acceptPrefills,
+          modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("of_fp_review_accept_selected_button"),
+        ) {
+          Text(
+            text = if (selectedIds.isNotEmpty()) {
+              stringResource(R.string.of_fp_ai_review_accept_selected, selectedIds.size)
+            } else {
+              stringResource(R.string.of_fp_ai_draft_accept_all)
+            },
+          )
+        }
+      }
+    }
+  }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AddEditFootprintCandleSheet(
   editingItemId: String?,
+  isEditingAiDraft: Boolean = false,
   initialCandle: FootprintCandleData,
   existingCandles: List<Pair<TradeFlowItem, FootprintCandleData>>,
   chartTimezone: String,
@@ -938,6 +1769,32 @@ private fun AddEditFootprintCandleSheet(
               contentDescription = stringResource(R.string.action_delete),
               tint = MaterialTheme.colorScheme.error,
             )
+          }
+        }
+      }
+
+      if (isEditingAiDraft) {
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          shape = MaterialTheme.shapes.small,
+        ) {
+          Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.of_fp_ai_edited_becomes_user),
+              style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            if (!initialCandle.aiConflictNote.isNullOrBlank()) {
+              Text(
+                text = initialCandle.aiConflictNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+            }
           }
         }
       }

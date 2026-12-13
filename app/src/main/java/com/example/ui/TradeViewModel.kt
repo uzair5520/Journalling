@@ -5,11 +5,16 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.ChartAutofillRepository
+import com.example.data.ChartAutofillResult
 import com.example.data.TradeRepository
 import com.example.data.local.PhotoStorageManager
+import com.example.data.remote.AutofillCvdShownDto
 import com.example.model.AssetClass
+import com.example.model.AutofillTimestampCollision
 import com.example.model.CvdPointData
 import com.example.model.CvdSeriesCalculator
+import com.example.model.FootprintAutofillMapper
 import com.example.model.FootprintCandleCodec
 import com.example.model.FootprintCandleData
 import com.example.model.KARACHI_ZONE_ID
@@ -67,6 +72,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -92,6 +98,14 @@ sealed interface TradeFeedback {
   data object LiquidityLevelLimitReached : TradeFeedback
 }
 
+enum class FootprintAutofillErrorKind {
+  FAILED,
+  OFFLINE,
+  SIGNED_OUT,
+  NOT_CONFIGURED,
+  IMAGE_PREP_FAILED,
+}
+
 data class OrderFlowDraftValue(
   val textValue: String = "",
   val boolValue: Boolean? = null,
@@ -103,6 +117,7 @@ data class TradePhotoDraftDto(
   val id: String,
   val tradeId: String = "",
   val category: String,
+  val customLabel: String = "",
   val description: String? = null,
   val takenTimeMillis: Long,
   val filePath: String,
@@ -191,6 +206,10 @@ data class TradeDraftDto(
   val executionQuality: Int? = null,
   val discipline: Int? = null,
   val scorecardComments: String = "",
+  val aiDraftOrderFlowKeys: List<String> = emptyList(),
+  val aiAutofillWarnings: List<String> = emptyList(),
+  val aiAutofillCvdShown: List<AutofillCvdShownDto> = emptyList(),
+  val pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList(),
 )
 
 @Immutable
@@ -273,6 +292,12 @@ data class TradeFormState(
   val executionQuality: Int? = null,
   val discipline: Int? = null,
   val scorecardComments: String = "",
+  val isReadingFootprintChart: Boolean = false,
+  val footprintAutofillError: FootprintAutofillErrorKind? = null,
+  val aiDraftOrderFlowKeys: Set<String> = emptySet(),
+  val aiAutofillWarnings: List<String> = emptyList(),
+  val aiAutofillCvdShown: List<AutofillCvdShownDto> = emptyList(),
+  val pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList(),
 ) {
   fun computeMetrics(): TradeComputedMetrics = TradeCalculator.compute(
     TradeCalculationInput(
@@ -407,6 +432,12 @@ data class TradeFormState(
     isCvdEntryOverridden = isCvdEntryOverridden,
     isCvdExitOverridden = isCvdExitOverridden,
     isCvdDirectionOverridden = isCvdDirectionOverridden,
+    isReadingFootprintChart = isReadingFootprintChart,
+    footprintAutofillError = footprintAutofillError,
+    aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
+    aiAutofillWarnings = aiAutofillWarnings,
+    aiAutofillCvdShown = aiAutofillCvdShown,
+    pendingTimestampConflicts = pendingTimestampConflicts,
   )
 
   fun toChartDocsSectionState(): TradeChartDocsSectionState = TradeChartDocsSectionState(
@@ -476,6 +507,7 @@ data class TradeFormState(
         id = photo.id,
         tradeId = photo.tradeId,
         category = photo.category.name,
+        customLabel = photo.customLabel,
         description = photo.description,
         takenTimeMillis = photo.takenTimeMillis,
         filePath = photo.filePath,
@@ -513,6 +545,10 @@ data class TradeFormState(
     executionQuality = executionQuality,
     discipline = discipline,
     scorecardComments = scorecardComments,
+    aiDraftOrderFlowKeys = aiDraftOrderFlowKeys.toList(),
+    aiAutofillWarnings = aiAutofillWarnings,
+    aiAutofillCvdShown = aiAutofillCvdShown,
+    pendingTimestampConflicts = pendingTimestampConflicts,
   )
 
   companion object {
@@ -727,6 +763,7 @@ data class TradeFormState(
           id = photoDto.id,
           tradeId = photoDto.tradeId,
           category = category,
+          customLabel = TradePhotoCategory.normalizeCustomLabel(category, photoDto.customLabel),
           description = photoDto.description,
           takenTimeMillis = photoDto.takenTimeMillis,
           filePath = photoDto.filePath,
@@ -768,6 +805,10 @@ data class TradeFormState(
       executionQuality = dto.executionQuality?.coerceIn(0, 10),
       discipline = dto.discipline?.coerceIn(0, 10),
       scorecardComments = dto.scorecardComments,
+      aiDraftOrderFlowKeys = dto.aiDraftOrderFlowKeys.toSet(),
+      aiAutofillWarnings = dto.aiAutofillWarnings,
+      aiAutofillCvdShown = dto.aiAutofillCvdShown,
+      pendingTimestampConflicts = dto.pendingTimestampConflicts,
     )
   }
 }
@@ -898,6 +939,12 @@ data class TradeOrderFlowSectionState(
   val isCvdEntryOverridden: Boolean = false,
   val isCvdExitOverridden: Boolean = false,
   val isCvdDirectionOverridden: Boolean = false,
+  val isReadingFootprintChart: Boolean = false,
+  val footprintAutofillError: FootprintAutofillErrorKind? = null,
+  val aiDraftOrderFlowKeys: Set<String> = emptySet(),
+  val aiAutofillWarnings: List<String> = emptyList(),
+  val aiAutofillCvdShown: List<AutofillCvdShownDto> = emptyList(),
+  val pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList(),
 )
 
 @Immutable
@@ -917,6 +964,7 @@ class TradeViewModel(
   private val repository: TradeRepository,
   private val photoStorage: PhotoStorageManager,
   moshi: Moshi,
+  private val chartAutofillRepository: ChartAutofillRepository? = null,
   private val onTradesChanged: () -> Unit,
 ) : ViewModel() {
   private val draftAdapter: JsonAdapter<TradeDraftDto> = TradeDraftJsonAdapter.also {
@@ -924,6 +972,7 @@ class TradeViewModel(
   }
   private var autosaveJob: Job? = null
   private var loadJob: Job? = null
+  private var autofillJob: Job? = null
   private var loadedFormKey: String? = null
 
   val trades: StateFlow<List<Trade>> = repository.activeTrades.stateIn(
@@ -1117,16 +1166,17 @@ class TradeViewModel(
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LiquiditySummary())
 
   val orderFlowFilledCountState: StateFlow<Int> = combine(
-    _formState.map { it.orderFlowValues to it.flowItems }.distinctUntilChanged(),
+    _formState.map { Triple(it.orderFlowValues, it.flowItems, it.aiDraftOrderFlowKeys) }.distinctUntilChanged(),
     customFieldDefs,
-  ) { (values, items), defs ->
+  ) { (values, items, draftKeys), defs ->
     val builtInCount = OrderFlowFieldCatalog.builtInFields.count { field ->
-      !(values[field.key] ?: OrderFlowInputValue()).isEmptyFor(field.valueType)
+      field.key !in draftKeys &&
+        !(values[field.key] ?: OrderFlowInputValue()).isEmptyFor(field.valueType)
     }
     val customCount = defs.count { def ->
       !(values[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType)
     }
-    val flowItemCount = items.count { !it.isDeleted }
+    val flowItemCount = items.count { !it.isDeleted && it.source != TradeFlowSource.AI_DRAFT }
     builtInCount + customCount + flowItemCount
   }
     .flowOn(Dispatchers.Default)
@@ -1154,6 +1204,7 @@ class TradeViewModel(
     if (!forceReload && _formState.value.isLoaded && loadedFormKey == targetKey) return
     autosaveJob?.cancel()
     loadJob?.cancel()
+    autofillJob?.cancel()
     loadedFormKey = targetKey
 
     loadJob = viewModelScope.launch {
@@ -1344,6 +1395,7 @@ class TradeViewModel(
       }
       val withField = state.copy(
         orderFlowValues = nextMap,
+        aiDraftOrderFlowKeys = state.aiDraftOrderFlowKeys - fieldKey,
         isCvdEntryOverridden = state.isCvdEntryOverridden || fieldKey == OrderFlowFieldCatalog.KEY_CVD_AT_ENTRY,
         isCvdExitOverridden = state.isCvdExitOverridden || fieldKey == OrderFlowFieldCatalog.KEY_CVD_AT_EXIT,
         isCvdDirectionOverridden = state.isCvdDirectionOverridden || fieldKey == OrderFlowFieldCatalog.KEY_CVD_DIRECTION,
@@ -1424,11 +1476,12 @@ class TradeViewModel(
       val targetExisting = targetReplaceId?.let { targetId ->
         remaining.firstOrNull { it.id == targetId }
       }
+      val cleanCandle = candle.clearAiDraftFlags()
       val updatedList = if (targetExisting != null) {
         remaining.map { item ->
           if (item.id == targetExisting.id) {
             item.copy(
-              dataJson = FootprintCandleCodec.encode(candle),
+              dataJson = FootprintCandleCodec.encode(cleanCandle),
               source = TradeFlowSource.USER,
               updatedAt = maxOf(now, item.updatedAt + 1L),
             )
@@ -1438,7 +1491,7 @@ class TradeViewModel(
         }
       } else {
         remaining + TradeFlowItem.fromFootprintCandle(
-          candle = candle,
+          candle = cleanCandle,
           tradeId = tradeId,
           sortOrder = nextSortOrder,
           source = TradeFlowSource.USER,
@@ -1621,12 +1674,22 @@ class TradeViewModel(
     }
   }
 
-  fun addTradePhotos(category: TradePhotoCategory, uris: List<Uri>) {
+  fun addTradePhotos(
+    category: TradePhotoCategory,
+    uris: List<Uri>,
+    customLabel: String = "",
+  ) {
     if (uris.isEmpty()) return
     val currentState = _formState.value
     if (!currentState.isLoaded || currentState.isSaving || currentState.isProcessingPhoto) return
+    val cleanCustomLabel = TradePhotoCategory.normalizeCustomLabel(category, customLabel)
+    if (category == TradePhotoCategory.CUSTOM && cleanCustomLabel.isEmpty()) return
 
-    val remaining = TradePhotoValidation.remainingSlotsForCategory(currentState.photos, category)
+    val remaining = TradePhotoValidation.remainingSlotsForCategory(
+      existingActivePhotos = currentState.photos,
+      category = category,
+      customLabel = cleanCustomLabel,
+    )
     if (currentState.photos.size >= MAX_TRADE_PHOTOS_PER_TRADE) {
       viewModelScope.launch { _feedback.send(TradeFeedback.TradePhotoLimitTotal) }
       return
@@ -1638,8 +1701,16 @@ class TradeViewModel(
 
     val accepted = uris.take(remaining)
     val overflowFeedback = if (uris.size > remaining) {
-      val categoryRemaining = (MAX_TRADE_PHOTOS_PER_CATEGORY -
-        currentState.photos.count { it.category == category }).coerceAtLeast(0)
+      val categoryCount = if (category == TradePhotoCategory.CUSTOM) {
+        val targetKey = cleanCustomLabel.lowercase()
+        currentState.photos.count {
+          it.category == TradePhotoCategory.CUSTOM &&
+            it.customLabel.trim().lowercase() == targetKey
+        }
+      } else {
+        currentState.photos.count { it.category == category }
+      }
+      val categoryRemaining = (MAX_TRADE_PHOTOS_PER_CATEGORY - categoryCount).coerceAtLeast(0)
       if (remaining < categoryRemaining) {
         TradeFeedback.TradePhotoLimitTotal
       } else {
@@ -1672,6 +1743,7 @@ class TradeViewModel(
             id = photoId,
             tradeId = tradeId,
             category = category,
+            customLabel = cleanCustomLabel,
             description = null,
             takenTimeMillis = stamp,
             filePath = savedPath,
@@ -1685,7 +1757,11 @@ class TradeViewModel(
 
       if (newPhotos.isNotEmpty()) {
         val latest = _formState.value
-        val remainingNow = TradePhotoValidation.remainingSlotsForCategory(latest.photos, category)
+        val remainingNow = TradePhotoValidation.remainingSlotsForCategory(
+          existingActivePhotos = latest.photos,
+          category = category,
+          customLabel = cleanCustomLabel,
+        )
         val toAdd = newPhotos.take(remainingNow)
         val dropped = newPhotos.drop(remainingNow)
         if (dropped.isNotEmpty()) {
@@ -1701,6 +1777,9 @@ class TradeViewModel(
         )
         _formState.value = updated
         scheduleDraftAutosave(updated)
+        if (category == TradePhotoCategory.FOOTPRINT && toAdd.isNotEmpty()) {
+          triggerFootprintAutofill()
+        }
       } else {
         _formState.value = _formState.value.copy(isProcessingPhoto = false)
       }
@@ -1757,6 +1836,9 @@ class TradeViewModel(
         )
         _formState.value = updated
         scheduleDraftAutosave(updated)
+        if (existing.category == TradePhotoCategory.FOOTPRINT) {
+          triggerFootprintAutofill()
+        }
       } else {
         _formState.value = _formState.value.copy(isProcessingPhoto = false)
         _feedback.send(TradeFeedback.TradePhotoSaveError)
@@ -1821,6 +1903,7 @@ class TradeViewModel(
     val previousPhotos = _formState.value.photos
     val editingId = _formState.value.editingTradeId
     autosaveJob?.cancel()
+    autofillJob?.cancel()
     viewModelScope.launch {
       withContext(Dispatchers.IO) {
         repository.clearDraftJson()
@@ -1869,6 +1952,7 @@ class TradeViewModel(
 
   fun discardSavedNewDraft() {
     autosaveJob?.cancel()
+    autofillJob?.cancel()
     viewModelScope.launch {
       withContext(Dispatchers.IO) {
         val current = decodeDraft(repository.readDraftJsonOnce())
@@ -1899,7 +1983,12 @@ class TradeViewModel(
     }
 
     autosaveJob?.cancel()
-    _formState.value = state.copy(isSaving = true, showInstrumentError = false)
+    autofillJob?.cancel()
+    _formState.value = state.copy(
+      isSaving = true,
+      isReadingFootprintChart = false,
+      showInstrumentError = false,
+    )
 
     viewModelScope.launch {
       try {
@@ -2166,6 +2255,332 @@ class TradeViewModel(
     return state.copy(orderFlowValues = nextMap)
   }
 
+  fun retryFootprintAutofill() {
+    triggerFootprintAutofill()
+  }
+
+  fun acceptAllAiDrafts() {
+    updateForm { state ->
+      val now = System.currentTimeMillis()
+      val updatedFlow = state.flowItems.map { item ->
+        if (item.itemType == TradeFlowItemType.FOOTPRINT_CANDLE && item.source == TradeFlowSource.AI_DRAFT) {
+          val candle = item.asFootprintCandleOrNull()
+          val cleanJson = candle?.clearAiDraftFlags()?.let { FootprintCandleCodec.encode(it) } ?: item.dataJson
+          item.copy(
+            dataJson = cleanJson,
+            source = TradeFlowSource.AI_ACCEPTED,
+            updatedAt = maxOf(now, item.updatedAt + 1L),
+          )
+        } else {
+          item
+        }
+      }
+      val updatedObs = state.orderFlowValues.mapValues { (key, value) ->
+        if (key in state.aiDraftOrderFlowKeys) {
+          value.copy(source = ObservationSource.AI_ACCEPTED)
+        } else {
+          value
+        }
+      }
+      recomputeCvdAutoFields(
+        state.copy(
+          flowItems = updatedFlow,
+          orderFlowValues = updatedObs,
+          aiDraftOrderFlowKeys = emptySet(),
+          aiAutofillWarnings = emptyList(),
+          aiAutofillCvdShown = emptyList(),
+        ),
+      )
+    }
+  }
+
+  fun acceptSelectedAiDrafts(selectedCandleIds: Set<String>, acceptPrefills: Boolean) {
+    updateForm { state ->
+      val now = System.currentTimeMillis()
+      val updatedFlow = state.flowItems.map { item ->
+        if (item.itemType == TradeFlowItemType.FOOTPRINT_CANDLE &&
+          item.source == TradeFlowSource.AI_DRAFT &&
+          item.id in selectedCandleIds
+        ) {
+          val candle = item.asFootprintCandleOrNull()
+          val cleanJson = candle?.clearAiDraftFlags()?.let { FootprintCandleCodec.encode(it) } ?: item.dataJson
+          item.copy(
+            dataJson = cleanJson,
+            source = TradeFlowSource.AI_ACCEPTED,
+            updatedAt = maxOf(now, item.updatedAt + 1L),
+          )
+        } else {
+          item
+        }
+      }
+      val nextDraftKeys = if (acceptPrefills) emptySet() else state.aiDraftOrderFlowKeys
+      val updatedObs = if (acceptPrefills) {
+        state.orderFlowValues.mapValues { (key, value) ->
+          if (key in state.aiDraftOrderFlowKeys) {
+            value.copy(source = ObservationSource.AI_ACCEPTED)
+          } else {
+            value
+          }
+        }
+      } else {
+        state.orderFlowValues
+      }
+      val anyDraftCandlesLeft = updatedFlow.any {
+        !it.isDeleted && it.itemType == TradeFlowItemType.FOOTPRINT_CANDLE && it.source == TradeFlowSource.AI_DRAFT
+      }
+      val clearAuxInfo = !anyDraftCandlesLeft && nextDraftKeys.isEmpty()
+      recomputeCvdAutoFields(
+        state.copy(
+          flowItems = updatedFlow,
+          orderFlowValues = updatedObs,
+          aiDraftOrderFlowKeys = nextDraftKeys,
+          aiAutofillWarnings = if (clearAuxInfo) emptyList() else state.aiAutofillWarnings,
+          aiAutofillCvdShown = if (clearAuxInfo) emptyList() else state.aiAutofillCvdShown,
+        ),
+      )
+    }
+  }
+
+  fun discardAiDrafts() {
+    updateForm { state ->
+      val remainingFlow = state.flowItems.filterNot { item ->
+        item.itemType == TradeFlowItemType.FOOTPRINT_CANDLE && item.source == TradeFlowSource.AI_DRAFT
+      }
+      val remainingObs = state.orderFlowValues.filterKeys { key ->
+        key !in state.aiDraftOrderFlowKeys
+      }
+      recomputeCvdAutoFields(
+        state.copy(
+          flowItems = remainingFlow,
+          orderFlowValues = remainingObs,
+          aiDraftOrderFlowKeys = emptySet(),
+          aiAutofillWarnings = emptyList(),
+          aiAutofillCvdShown = emptyList(),
+          pendingTimestampConflicts = emptyList(),
+        ),
+      )
+    }
+  }
+
+  fun resolveTimestampConflictReplace(conflictId: String) {
+    updateForm { state ->
+      val conflict = state.pendingTimestampConflicts.firstOrNull { it.id == conflictId }
+        ?: return@updateForm state
+      val now = System.currentTimeMillis()
+      val cleanJson = FootprintCandleCodec.encode(conflict.scannedCandle.clearAiDraftFlags())
+      val updatedFlow = state.flowItems.map { item ->
+        if (item.id == conflict.existingItemId) {
+          item.copy(
+            dataJson = cleanJson,
+            source = TradeFlowSource.AI_ACCEPTED,
+            updatedAt = maxOf(now, item.updatedAt + 1L),
+          )
+        } else {
+          item
+        }
+      }
+      recomputeCvdAutoFields(
+        state.copy(
+          flowItems = updatedFlow,
+          pendingTimestampConflicts = state.pendingTimestampConflicts.filterNot { it.id == conflictId },
+        ),
+      )
+    }
+  }
+
+  fun resolveTimestampConflictKeepBoth(conflictId: String) {
+    val current = _formState.value
+    val activeCandles = current.flowItems.count {
+      !it.isDeleted && it.itemType == TradeFlowItemType.FOOTPRINT_CANDLE
+    }
+    if (activeCandles >= MAX_FOOTPRINT_CANDLES_PER_TRADE) {
+      viewModelScope.launch { _feedback.send(TradeFeedback.FootprintCandleLimitReached) }
+      return
+    }
+    updateForm { state ->
+      val conflict = state.pendingTimestampConflicts.firstOrNull { it.id == conflictId }
+        ?: return@updateForm state
+      val now = System.currentTimeMillis()
+      val nextSortOrder = (state.flowItems
+        .filter { it.itemType == TradeFlowItemType.FOOTPRINT_CANDLE }
+        .maxOfOrNull { it.sortOrder } ?: -1) + 1
+      val newItem = TradeFlowItem.fromFootprintCandle(
+        candle = conflict.scannedCandle.clearAiDraftFlags(),
+        tradeId = state.editingTradeId.orEmpty(),
+        sortOrder = nextSortOrder,
+        source = TradeFlowSource.AI_ACCEPTED,
+        updatedAt = now,
+      )
+      recomputeCvdAutoFields(
+        state.copy(
+          flowItems = state.flowItems + newItem,
+          pendingTimestampConflicts = state.pendingTimestampConflicts.filterNot { it.id == conflictId },
+        ),
+      )
+    }
+  }
+
+  fun resolveTimestampConflictSkip(conflictId: String) {
+    updateForm { state ->
+      state.copy(
+        pendingTimestampConflicts = state.pendingTimestampConflicts.filterNot { it.id == conflictId },
+      )
+    }
+  }
+
+  private fun triggerFootprintAutofill() {
+    val repo = chartAutofillRepository ?: return
+    val snapshot = _formState.value
+    if (!snapshot.isLoaded || snapshot.isSaving) return
+    val footprintPaths = snapshot.photos
+      .filter { !it.isDeleted && it.category == TradePhotoCategory.FOOTPRINT }
+      .sortedBy { it.takenTimeMillis }
+      .map { it.filePath }
+    if (footprintPaths.isEmpty()) return
+
+    val targetFormKey = formKeyFor(snapshot.editingTradeId)
+    val startGeneration = _formGeneration.value
+    val requestedTimeframe = snapshot.orderFlowValues[OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEFRAME]?.textValue
+
+    autofillJob?.cancel()
+    autofillJob = viewModelScope.launch {
+      if (!repo.aiChartReadingEnabled.first()) return@launch
+      if (loadedFormKey != targetFormKey || _formGeneration.value != startGeneration) return@launch
+
+      _formState.value = _formState.value.copy(
+        isReadingFootprintChart = true,
+        footprintAutofillError = null,
+      )
+
+      val result = repo.autofillFootprint(
+        timeframe = requestedTimeframe,
+        photoPaths = footprintPaths,
+      )
+
+      if (loadedFormKey != targetFormKey || _formGeneration.value != startGeneration) return@launch
+
+      when (result) {
+        ChartAutofillResult.NotEnabled, ChartAutofillResult.NoImages -> {
+          _formState.value = _formState.value.copy(
+            isReadingFootprintChart = false,
+            footprintAutofillError = null,
+          )
+        }
+        ChartAutofillResult.Offline -> {
+          _formState.value = _formState.value.copy(
+            isReadingFootprintChart = false,
+            footprintAutofillError = FootprintAutofillErrorKind.OFFLINE,
+          )
+        }
+        ChartAutofillResult.NotSignedIn -> {
+          _formState.value = _formState.value.copy(
+            isReadingFootprintChart = false,
+            footprintAutofillError = FootprintAutofillErrorKind.SIGNED_OUT,
+          )
+        }
+        ChartAutofillResult.NotConfigured -> {
+          _formState.value = _formState.value.copy(
+            isReadingFootprintChart = false,
+            footprintAutofillError = FootprintAutofillErrorKind.NOT_CONFIGURED,
+          )
+        }
+        ChartAutofillResult.ImagePrepFailed -> {
+          _formState.value = _formState.value.copy(
+            isReadingFootprintChart = false,
+            footprintAutofillError = FootprintAutofillErrorKind.IMAGE_PREP_FAILED,
+          )
+        }
+        is ChartAutofillResult.Error -> {
+          _formState.value = _formState.value.copy(
+            isReadingFootprintChart = false,
+            footprintAutofillError = FootprintAutofillErrorKind.FAILED,
+          )
+        }
+        is ChartAutofillResult.Success -> {
+          val latest = _formState.value
+          val chartZone = TradeSessionClassifier.sanitizeZoneId(
+            latest.orderFlowValues[OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEZONE]?.textValue,
+          )
+          val confirmedCandles = TradeFlowItem.sortFootprintCandles(
+            latest.flowItems.filter { !it.isDeleted && it.source != TradeFlowSource.AI_DRAFT },
+          )
+          val mapped = FootprintAutofillMapper.mapResponse(
+            response = result.response,
+            tradeDateMillis = latest.tradeDateMillis,
+            chartTimezone = chartZone,
+            existingCandles = confirmedCandles,
+          )
+
+          val baseFlow = if (result.response.candles.isNotEmpty()) {
+            latest.flowItems.filterNot {
+              it.itemType == TradeFlowItemType.FOOTPRINT_CANDLE && it.source == TradeFlowSource.AI_DRAFT
+            }
+          } else {
+            latest.flowItems
+          }
+
+          val existingCandlesInBase = baseFlow.count {
+            !it.isDeleted && it.itemType == TradeFlowItemType.FOOTPRINT_CANDLE
+          }
+          val remainingSlots = (MAX_FOOTPRINT_CANDLES_PER_TRADE - existingCandlesInBase).coerceAtLeast(0)
+          val now = System.currentTimeMillis()
+          var nextSortOrder = (baseFlow
+            .filter { it.itemType == TradeFlowItemType.FOOTPRINT_CANDLE }
+            .maxOfOrNull { it.sortOrder } ?: -1) + 1
+          val newDraftItems = if (result.response.candles.isNotEmpty()) {
+            mapped.nonConflictingCandles.take(remainingSlots).mapIndexed { index, candle ->
+              TradeFlowItem.fromFootprintCandle(
+                candle = candle,
+                tradeId = latest.editingTradeId.orEmpty(),
+                sortOrder = nextSortOrder++,
+                source = TradeFlowSource.AI_DRAFT,
+                updatedAt = now + index,
+              )
+            }
+          } else {
+            emptyList()
+          }
+
+          val nextObs = latest.orderFlowValues.toMutableMap()
+          val nextDraftKeys = latest.aiDraftOrderFlowKeys.toMutableSet()
+
+          fun applyPrefillIfEligible(key: String, candidate: String?) {
+            val clean = candidate?.trim()?.ifEmpty { null } ?: return
+            val existingVal = nextObs[key]
+            if (existingVal == null || existingVal.textValue.isBlank() || key in nextDraftKeys) {
+              nextObs[key] = OrderFlowInputValue(
+                textValue = clean,
+                boolValue = existingVal?.boolValue,
+                note = existingVal?.note,
+                source = ObservationSource.USER,
+              )
+              nextDraftKeys += key
+            }
+          }
+
+          applyPrefillIfEligible(OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_SCOPE, mapped.prefillScope)
+          applyPrefillIfEligible(OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEFRAME, mapped.prefillTimeframe)
+          applyPrefillIfEligible(OrderFlowFieldCatalog.KEY_FOOTPRINT_NAKED_POC_LEVELS, mapped.prefillNakedPocs)
+
+          val updated = latest.copy(
+            isReadingFootprintChart = false,
+            footprintAutofillError = null,
+            isDirty = true,
+            isDraftSaved = false,
+            flowItems = baseFlow + newDraftItems,
+            orderFlowValues = nextObs,
+            aiDraftOrderFlowKeys = nextDraftKeys,
+            aiAutofillWarnings = mapped.warnings,
+            aiAutofillCvdShown = mapped.cvdShown,
+            pendingTimestampConflicts = mapped.timestampCollisions,
+          )
+          _formState.value = updated
+          scheduleDraftAutosave(updated)
+        }
+      }
+    }
+  }
+
   private fun formKeyFor(editingTradeId: String?): String = editingTradeId ?: NEW_FORM_KEY
 
   private data class LoadedTradeBundle(
@@ -2185,6 +2600,7 @@ class TradeViewModel(
       repository: TradeRepository,
       photoStorage: PhotoStorageManager,
       moshi: Moshi,
+      chartAutofillRepository: ChartAutofillRepository? = null,
       onTradesChanged: () -> Unit,
     ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
       @Suppress("UNCHECKED_CAST")
@@ -2193,6 +2609,7 @@ class TradeViewModel(
           repository = repository,
           photoStorage = photoStorage,
           moshi = moshi,
+          chartAutofillRepository = chartAutofillRepository,
           onTradesChanged = onTradesChanged,
         ) as T
       }

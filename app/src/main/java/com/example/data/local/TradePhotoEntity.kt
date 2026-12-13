@@ -24,6 +24,8 @@ data class TradePhotoEntity(
   val tradeId: String,
   @ColumnInfo(name = "category")
   val category: String,
+  @ColumnInfo(name = "custom_label")
+  val customLabel: String = "",
   @ColumnInfo(name = "description")
   val description: String? = null,
   @ColumnInfo(name = "taken_time_millis")
@@ -36,21 +38,26 @@ data class TradePhotoEntity(
   val isDeleted: Boolean = false,
 )
 
-fun TradePhotoEntity.toDomain(): TradePhoto = TradePhoto(
-  id = id,
-  tradeId = tradeId,
-  category = TradePhotoCategory.fromWire(category) ?: TradePhotoCategory.REFERENCE,
-  description = description,
-  takenTimeMillis = takenTimeMillis,
-  filePath = filePath,
-  updatedAt = updatedAt,
-  isDeleted = isDeleted,
-)
+fun TradePhotoEntity.toDomain(): TradePhoto {
+  val parsedCategory = TradePhotoCategory.fromWire(category) ?: TradePhotoCategory.REFERENCE
+  return TradePhoto(
+    id = id,
+    tradeId = tradeId,
+    category = parsedCategory,
+    customLabel = TradePhotoCategory.normalizeCustomLabel(parsedCategory, customLabel),
+    description = description,
+    takenTimeMillis = takenTimeMillis,
+    filePath = filePath,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted,
+  )
+}
 
 fun TradePhoto.toEntity(): TradePhotoEntity = TradePhotoEntity(
   id = id,
   tradeId = tradeId,
   category = category.name,
+  customLabel = TradePhotoCategory.normalizeCustomLabel(category, customLabel),
   description = description?.trim()?.ifEmpty { null },
   takenTimeMillis = takenTimeMillis,
   filePath = filePath,

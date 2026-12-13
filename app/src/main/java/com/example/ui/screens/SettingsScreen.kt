@@ -133,6 +133,8 @@ fun SettingsScreen(
   onAiCaptionEnabledChange: (Boolean) -> Unit,
   aiReviewEnabled: Boolean,
   onAiReviewEnabledChange: (Boolean) -> Unit,
+  aiChartReadingEnabled: Boolean,
+  onAiChartReadingEnabledChange: (Boolean) -> Unit,
   appLockConfig: AppLockConfig,
   isBiometricSupported: Boolean,
   verifyPinState: VerifyPinDialogUiState,
@@ -794,6 +796,74 @@ fun SettingsScreen(
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.testTag("ai_review_privacy_note"),
+            )
+          }
+        }
+      }
+    }
+
+    item(key = "section_ai_chart_reading", contentType = "section_ai_toggle") {
+      Column(
+        modifier = cardWidthModifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(
+          text = stringResource(R.string.settings_section_ai_chart_reading),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+        )
+
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+          ),
+          shape = MaterialTheme.shapes.medium,
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+              )
+              Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Text(
+                  text = stringResource(R.string.settings_ai_chart_reading_title),
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = stringResource(R.string.settings_ai_chart_reading_description),
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = aiChartReadingEnabled,
+                onCheckedChange = onAiChartReadingEnabledChange,
+                modifier = Modifier.testTag("ai_chart_reading_toggle"),
+              )
+            }
+
+            Text(
+              text = stringResource(R.string.settings_ai_chart_reading_privacy_note),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.testTag("ai_chart_reading_privacy_note"),
             )
           }
         }

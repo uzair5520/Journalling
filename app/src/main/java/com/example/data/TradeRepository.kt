@@ -209,11 +209,16 @@ class TradeRepository(
 
       for (active in activePhotos) {
         val cleanDescription = active.description?.trim()?.ifEmpty { null }
+        val cleanCustomLabel = com.example.model.TradePhotoCategory.normalizeCustomLabel(
+          active.category,
+          active.customLabel,
+        )
         val existingEntity = existingPhotosById[active.id]
         val unchanged = existingEntity != null &&
           !existingEntity.isDeleted &&
           existingEntity.tradeId == trade.id &&
           existingEntity.category == active.category.name &&
+          existingEntity.customLabel == cleanCustomLabel &&
           existingEntity.description == cleanDescription &&
           existingEntity.takenTimeMillis == active.takenTimeMillis &&
           existingEntity.filePath == active.filePath &&
@@ -222,6 +227,7 @@ class TradeRepository(
         if (!unchanged) {
           photosToUpsert += active.copy(
             tradeId = trade.id,
+            customLabel = cleanCustomLabel,
             description = cleanDescription,
             updatedAt = maxOf(active.updatedAt, nowMillis),
             isDeleted = false,

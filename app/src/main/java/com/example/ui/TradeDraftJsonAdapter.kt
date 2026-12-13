@@ -1,5 +1,8 @@
 package com.example.ui
 
+import com.example.data.remote.AutofillCvdShownDto
+import com.example.model.AutofillTimestampCollision
+import com.example.model.FootprintCandleCodec
 import com.example.model.KARACHI_ZONE_ID
 import com.example.model.ObservationSource
 import com.example.model.TradeDirection
@@ -82,6 +85,10 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "executionQuality",
     "discipline",
     "scorecardComments",
+    "aiDraftOrderFlowKeys",
+    "aiAutofillWarnings",
+    "aiAutofillCvdShown",
+    "pendingTimestampConflicts",
   )
 
   private val draftValueOptions: JsonReader.Options = JsonReader.Options.of(
@@ -95,6 +102,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "id",
     "tradeId",
     "category",
+    "customLabel",
     "description",
     "takenTimeMillis",
     "filePath",
@@ -109,6 +117,19 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "dataJson",
     "source",
     "updatedAt",
+  )
+
+  private val cvdShownDraftOptions: JsonReader.Options = JsonReader.Options.of(
+    "image",
+    "value",
+  )
+
+  private val collisionDraftOptions: JsonReader.Options = JsonReader.Options.of(
+    "id",
+    "scannedCandleJson",
+    "existingItemId",
+    "existingTimeMillis",
+    "timeLabel",
   )
 
   override fun fromJson(reader: JsonReader): TradeDraftDto {
@@ -183,6 +204,10 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     var executionQuality: Int? = null
     var discipline: Int? = null
     var scorecardComments = ""
+    var aiDraftOrderFlowKeys: List<String> = emptyList()
+    var aiAutofillWarnings: List<String> = emptyList()
+    var aiAutofillCvdShown: List<AutofillCvdShownDto> = emptyList()
+    var pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList()
 
     reader.beginObject()
     while (reader.hasNext()) {
@@ -319,6 +344,10 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
         68 -> executionQuality = readNullableInt(reader)
         69 -> discipline = readNullableInt(reader)
         70 -> scorecardComments = readNullableString(reader).orEmpty()
+        71 -> aiDraftOrderFlowKeys = readStringList(reader)
+        72 -> aiAutofillWarnings = readStringList(reader)
+        73 -> aiAutofillCvdShown = readCvdShownDraftList(reader)
+        74 -> pendingTimestampConflicts = readCollisionDraftList(reader)
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -399,6 +428,10 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       executionQuality = executionQuality,
       discipline = discipline,
       scorecardComments = scorecardComments,
+      aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
+      aiAutofillWarnings = aiAutofillWarnings,
+      aiAutofillCvdShown = aiAutofillCvdShown,
+      pendingTimestampConflicts = pendingTimestampConflicts,
     )
   }
 
@@ -478,6 +511,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       writer.name("id").value(photo.id)
       writer.name("tradeId").value(photo.tradeId)
       writer.name("category").value(photo.category)
+      writer.name("customLabel").value(photo.customLabel)
       writer.name("description").value(photo.description)
       writer.name("takenTimeMillis").value(photo.takenTimeMillis)
       writer.name("filePath").value(photo.filePath)
@@ -519,6 +553,35 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     writer.name("executionQuality").value(value.executionQuality)
     writer.name("discipline").value(value.discipline)
     writer.name("scorecardComments").value(value.scorecardComments)
+    writer.name("aiDraftOrderFlowKeys")
+    writer.beginArray()
+    value.aiDraftOrderFlowKeys.forEach { writer.value(it) }
+    writer.endArray()
+    writer.name("aiAutofillWarnings")
+    writer.beginArray()
+    value.aiAutofillWarnings.forEach { writer.value(it) }
+    writer.endArray()
+    writer.name("aiAutofillCvdShown")
+    writer.beginArray()
+    value.aiAutofillCvdShown.forEach { item ->
+      writer.beginObject()
+      writer.name("image").value(item.image)
+      writer.name("value").value(item.value)
+      writer.endObject()
+    }
+    writer.endArray()
+    writer.name("pendingTimestampConflicts")
+    writer.beginArray()
+    value.pendingTimestampConflicts.forEach { collision ->
+      writer.beginObject()
+      writer.name("id").value(collision.id)
+      writer.name("scannedCandleJson").value(FootprintCandleCodec.encode(collision.scannedCandle))
+      writer.name("existingItemId").value(collision.existingItemId)
+      writer.name("existingTimeMillis").value(collision.existingTimeMillis)
+      writer.name("timeLabel").value(collision.timeLabel)
+      writer.endObject()
+    }
+    writer.endArray()
     writer.endObject()
   }
 
@@ -553,6 +616,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     var id: String? = null
     var tradeId = ""
     var category: String? = null
+    var customLabel = ""
     var description: String? = null
     var takenTimeMillis: Long? = null
     var filePath: String? = null
@@ -564,10 +628,11 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
         0 -> id = readNullableString(reader)
         1 -> tradeId = readNullableString(reader).orEmpty()
         2 -> category = readNullableString(reader)
-        3 -> description = readNullableString(reader)
-        4 -> takenTimeMillis = readNullableLong(reader)
-        5 -> filePath = readNullableString(reader)
-        6 -> updatedAt = readNullableLong(reader)
+        3 -> customLabel = readNullableString(reader).orEmpty()
+        4 -> description = readNullableString(reader)
+        5 -> takenTimeMillis = readNullableLong(reader)
+        6 -> filePath = readNullableString(reader)
+        7 -> updatedAt = readNullableLong(reader)
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -585,6 +650,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       id = validId,
       tradeId = tradeId,
       category = validCategory,
+      customLabel = customLabel,
       description = description,
       takenTimeMillis = validTime,
       filePath = validPath,
@@ -631,6 +697,100 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       source = source,
       updatedAt = validUpdatedAt,
     )
+  }
+
+  private fun readStringList(reader: JsonReader): List<String> {
+    if (reader.peek() != JsonReader.Token.BEGIN_ARRAY) {
+      reader.skipValue()
+      return emptyList()
+    }
+    val items = mutableListOf<String>()
+    reader.beginArray()
+    while (reader.hasNext()) {
+      readNullableString(reader)?.takeIf { it.isNotBlank() }?.let(items::add)
+    }
+    reader.endArray()
+    return items
+  }
+
+  private fun readCvdShownDraftList(reader: JsonReader): List<AutofillCvdShownDto> {
+    if (reader.peek() != JsonReader.Token.BEGIN_ARRAY) {
+      reader.skipValue()
+      return emptyList()
+    }
+    val list = mutableListOf<AutofillCvdShownDto>()
+    reader.beginArray()
+    while (reader.hasNext()) {
+      if (reader.peek() == JsonReader.Token.BEGIN_OBJECT) {
+        var image: String? = null
+        var value: String? = null
+        reader.beginObject()
+        while (reader.hasNext()) {
+          when (reader.selectName(cvdShownDraftOptions)) {
+            0 -> image = readNullableString(reader)
+            1 -> value = readNullableString(reader)
+            else -> {
+              reader.skipName()
+              reader.skipValue()
+            }
+          }
+        }
+        reader.endObject()
+        list += AutofillCvdShownDto(image = image, value = value)
+      } else {
+        reader.skipValue()
+      }
+    }
+    reader.endArray()
+    return list
+  }
+
+  private fun readCollisionDraftList(reader: JsonReader): List<AutofillTimestampCollision> {
+    if (reader.peek() != JsonReader.Token.BEGIN_ARRAY) {
+      reader.skipValue()
+      return emptyList()
+    }
+    val list = mutableListOf<AutofillTimestampCollision>()
+    reader.beginArray()
+    while (reader.hasNext()) {
+      if (reader.peek() == JsonReader.Token.BEGIN_OBJECT) {
+        var id: String? = null
+        var candleJson: String? = null
+        var existingItemId: String? = null
+        var existingTimeMillis: Long? = null
+        var timeLabel = ""
+        reader.beginObject()
+        while (reader.hasNext()) {
+          when (reader.selectName(collisionDraftOptions)) {
+            0 -> id = readNullableString(reader)
+            1 -> candleJson = readNullableString(reader)
+            2 -> existingItemId = readNullableString(reader)
+            3 -> existingTimeMillis = readNullableLong(reader)
+            4 -> timeLabel = readNullableString(reader).orEmpty()
+            else -> {
+              reader.skipName()
+              reader.skipValue()
+            }
+          }
+        }
+        reader.endObject()
+        val validId = id ?: continue
+        val validExistingId = existingItemId ?: continue
+        val validTime = existingTimeMillis ?: continue
+        val decodedCandle = FootprintCandleCodec.decode(candleJson)
+        list += AutofillTimestampCollision(
+          id = validId,
+          scannedCandle = decodedCandle,
+          existingItemId = validExistingId,
+          existingTimeMillis = validTime,
+          timeLabel = timeLabel,
+        )
+      } else {
+        reader.skipValue()
+      }
+    }
+    reader.endArray()
+    return list
   }
 
   private fun readNullableString(reader: JsonReader): String? = when (reader.peek()) {

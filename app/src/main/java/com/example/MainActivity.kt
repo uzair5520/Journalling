@@ -20,6 +20,7 @@ import com.example.data.AiReflectRepository
 import com.example.data.AiReviewRepository
 import com.example.data.AppLockRepository
 import com.example.data.AppUpdateManager
+import com.example.data.ChartAutofillRepository
 import com.example.data.DailyReminderRepository
 import com.example.data.DailyReminderScheduler
 import com.example.data.JournalExportManager
@@ -98,6 +99,12 @@ class MainActivity : FragmentActivity() {
       baseOkHttpClient = authRepository.okHttpClient,
     )
     val networkMonitor = NetworkMonitor(applicationContext)
+    val chartAutofillRepository = ChartAutofillRepository(
+      authRepository = authRepository,
+      sessionStore = sessionStore,
+      photoStorage = photoStorage,
+      networkMonitor = networkMonitor,
+    )
 
     val viewModel = ViewModelProvider(
       this,
@@ -109,6 +116,7 @@ class MainActivity : FragmentActivity() {
         aiReflectRepository = aiReflectRepository,
         aiCaptionRepository = aiCaptionRepository,
         aiReviewRepository = aiReviewRepository,
+        chartAutofillRepository = chartAutofillRepository,
         appLockRepository = appLockRepository,
         dailyReminderRepository = dailyReminderRepository,
         exportManager = exportManager,
@@ -123,6 +131,7 @@ class MainActivity : FragmentActivity() {
         repository = tradeRepository,
         photoStorage = photoStorage,
         moshi = authRepository.moshi,
+        chartAutofillRepository = chartAutofillRepository,
         onTradesChanged = viewModel::triggerSilentSyncIfSignedIn,
       ),
     )[TradeViewModel::class.java]
@@ -173,6 +182,7 @@ class MainActivity : FragmentActivity() {
           val aiReflectEnabled by viewModel.aiReflectEnabled.collectAsStateWithLifecycle()
           val aiCaptionEnabled by viewModel.aiCaptionEnabled.collectAsStateWithLifecycle()
           val aiReviewEnabled by viewModel.aiReviewEnabled.collectAsStateWithLifecycle()
+          val aiChartReadingEnabled by viewModel.aiChartReadingEnabled.collectAsStateWithLifecycle()
           val reviewState by viewModel.reviewUiState.collectAsStateWithLifecycle()
           val dailyReminderConfig by viewModel.dailyReminderConfig.collectAsStateWithLifecycle()
           val exportState by viewModel.exportUiState.collectAsStateWithLifecycle()
@@ -198,6 +208,8 @@ class MainActivity : FragmentActivity() {
             onAiCaptionEnabledChange = viewModel::setAiCaptionEnabled,
             aiReviewEnabled = aiReviewEnabled,
             onAiReviewEnabledChange = viewModel::setAiReviewEnabled,
+            aiChartReadingEnabled = aiChartReadingEnabled,
+            onAiChartReadingEnabledChange = viewModel::setAiChartReadingEnabled,
             reviewState = reviewState,
             onSelectReviewPeriod = viewModel::selectReviewPeriod,
             onPreviousReviewPeriodClick = viewModel::previousReviewPeriod,
