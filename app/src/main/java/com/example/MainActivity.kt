@@ -34,6 +34,7 @@ import com.example.data.local.PhotoStorageManager
 import com.example.data.local.SessionStore
 import com.example.ui.JournalApp
 import com.example.ui.JournalViewModel
+import com.example.ui.TradeStatsViewModel
 import com.example.ui.TradeViewModel
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.theme.JournalTheme
@@ -135,6 +136,10 @@ class MainActivity : FragmentActivity() {
         onTradesChanged = viewModel::triggerSilentSyncIfSignedIn,
       ),
     )[TradeViewModel::class.java]
+    val tradeStatsViewModel = ViewModelProvider(
+      this,
+      TradeStatsViewModel.Factory.create(repository = tradeRepository),
+    )[TradeStatsViewModel::class.java]
 
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -289,6 +294,7 @@ class MainActivity : FragmentActivity() {
             onDeleteEntry = viewModel::softDeleteEntry,
             onRestoreEntry = viewModel::restoreEntry,
             tradeViewModel = tradeViewModel,
+            tradeStatsViewModel = tradeStatsViewModel,
           )
         }
       }

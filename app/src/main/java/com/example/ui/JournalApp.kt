@@ -58,6 +58,7 @@ import com.example.ui.screens.ReviewScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TradeFormScreen
 import com.example.ui.screens.TradesScreen
+import com.example.ui.screens.TradesViewMode
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import java.io.File
@@ -153,12 +154,14 @@ fun JournalApp(
   onDeleteEntry: (JournalEntry) -> Unit,
   onRestoreEntry: (String) -> Unit,
   tradeViewModel: TradeViewModel,
+  tradeStatsViewModel: TradeStatsViewModel,
   modifier: Modifier = Modifier,
 ) {
   var currentTab by rememberSaveable { mutableStateOf(JournalDestination.Entries) }
   var selectedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
   var isTradeFormOpen by rememberSaveable { mutableStateOf(false) }
   var editingTradeId by rememberSaveable { mutableStateOf<String?>(null) }
+  var tradesViewMode by rememberSaveable { mutableStateOf(TradesViewMode.LIST) }
   val isDetailScreen = selectedEntryId != null || isTradeFormOpen
   val snackbarHostState = remember { SnackbarHostState() }
   val context = LocalContext.current
@@ -344,7 +347,10 @@ fun JournalApp(
             hiddenFieldDefs = hiddenFieldDefs,
             addedStarterPacks = addedStarterPacks,
             hasNewTradeDraft = hasNewTradeDraft,
+            tradesViewMode = tradesViewMode,
+            onTradesViewModeChange = { tradesViewMode = it },
             tradeViewModel = tradeViewModel,
+            tradeStatsViewModel = tradeStatsViewModel,
             onNewTradeClick = openNewTradeForm,
             onTradeClick = openEditTradeForm,
             onCloseTradeForm = closeTradeForm,
@@ -482,7 +488,10 @@ fun JournalApp(
           hiddenFieldDefs = hiddenFieldDefs,
           addedStarterPacks = addedStarterPacks,
           hasNewTradeDraft = hasNewTradeDraft,
+          tradesViewMode = tradesViewMode,
+          onTradesViewModeChange = { tradesViewMode = it },
           tradeViewModel = tradeViewModel,
+          tradeStatsViewModel = tradeStatsViewModel,
           onNewTradeClick = openNewTradeForm,
           onTradeClick = openEditTradeForm,
           onCloseTradeForm = closeTradeForm,
@@ -605,7 +614,10 @@ private fun JournalScreenContent(
   hiddenFieldDefs: List<com.example.model.ObservationFieldDef>,
   addedStarterPacks: Set<com.example.model.StarterPack>,
   hasNewTradeDraft: Boolean,
+  tradesViewMode: TradesViewMode,
+  onTradesViewModeChange: (TradesViewMode) -> Unit,
   tradeViewModel: TradeViewModel,
+  tradeStatsViewModel: TradeStatsViewModel,
   onNewTradeClick: () -> Unit,
   onTradeClick: (String) -> Unit,
   onCloseTradeForm: () -> Unit,
@@ -768,15 +780,39 @@ private fun JournalScreenContent(
           onCancelExternalAppFlow = onCancelExternalAppFlow,
           onSaveClick = onSaveClick,
         )
-        JournalDestination.Trades -> TradesScreen(
-          trades = trades,
-          photoCountsByTrade = tradePhotoCounts,
-          hasNewTradeDraft = hasNewTradeDraft,
-          onNewTradeClick = onNewTradeClick,
-          onDiscardDraftClick = tradeViewModel::discardSavedNewDraft,
-          onTradeClick = onTradeClick,
-          onDeleteTrade = tradeViewModel::softDeleteTrade,
-        )
+        JournalDestination.Trades -> {
+          val statsUiState = if (tradesViewMode == TradesViewMode.STATS) {
+            tradeStatsViewModel.uiState.collectAsStateWithLifecycle().value
+          } else {
+            TradeStatsUiState()
+          }
+          val statsFilterState = if (tradesViewMode == TradesViewMode.STATS) {
+            tradeStatsViewModel.filterState.collectAsStateWithLifecycle().value
+          } else {
+            tradeStatsViewModel.filterState.value
+          }
+          TradesScreen(
+            trades = trades,
+            photoCountsByTrade = tradePhotoCounts,
+            hasNewTradeDraft = hasNewTradeDraft,
+            viewMode = tradesViewMode,
+            onViewModeChange = onTradesViewModeChange,
+            statsUiState = statsUiState,
+            statsFilterState = statsFilterState,
+            onSelectStatsPeriod = tradeStatsViewModel::selectPeriod,
+            onSetStatsCustomDateRange = tradeStatsViewModel::setCustomDateRange,
+            onSelectStatsInstrument = tradeStatsViewModel::selectInstrument,
+            onSelectStatsSession = tradeStatsViewModel::selectSession,
+            onSelectStatsDirection = tradeStatsViewModel::selectDirection,
+            onSelectStatsStrategy = tradeStatsViewModel::selectStrategy,
+            onSelectStatsSetup = tradeStatsViewModel::selectSetup,
+            onResetStatsFilters = tradeStatsViewModel::resetFilters,
+            onNewTradeClick = onNewTradeClick,
+            onDiscardDraftClick = tradeViewModel::discardSavedNewDraft,
+            onTradeClick = onTradeClick,
+            onDeleteTrade = tradeViewModel::softDeleteTrade,
+          )
+        }
         JournalDestination.Review -> ReviewScreen(
           uiState = reviewState,
           onSelectPeriod = onSelectReviewPeriod,

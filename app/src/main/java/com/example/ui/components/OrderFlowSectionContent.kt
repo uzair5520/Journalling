@@ -101,6 +101,11 @@ fun OrderFlowSectionContent(
   aiAutofillWarnings: List<String> = emptyList(),
   aiAutofillCvdShown: List<AutofillCvdShownDto> = emptyList(),
   pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList(),
+  isReadingLiquidityChart: Boolean = false,
+  liquidityAutofillError: FootprintAutofillErrorKind? = null,
+  liquiditySnapshotDraft: String? = null,
+  liquidityAutofillWarnings: List<String> = emptyList(),
+  liquidityReferenceLastPrice: BigDecimal? = null,
   formResetKey: Any,
   onFieldTextChange: (String, String) -> Unit,
   onFieldBoolChange: (String, Boolean?) -> Unit,
@@ -126,6 +131,12 @@ fun OrderFlowSectionContent(
   onSaveLiquidityLevel: (String?, LiquidityLevelData) -> Unit,
   onDeleteLiquidityLevel: (String) -> Unit,
   onLiquidityLimitReached: () -> Unit,
+  onRetryLiquidityAutofill: () -> Unit = {},
+  onAcceptAllLiquidityAiDrafts: () -> Unit = {},
+  onAcceptSelectedLiquidityAiDrafts: (Set<String>, Boolean) -> Unit = { _, _ -> },
+  onDiscardLiquidityAiDrafts: () -> Unit = {},
+  onAppendLiquiditySnapshot: () -> Unit = {},
+  onDismissLiquiditySnapshot: () -> Unit = {},
 ) {
   val customBySection = remember(customFieldDefs) {
     customFieldDefs.groupBy { it.section }
@@ -143,6 +154,12 @@ fun OrderFlowSectionContent(
     TradeSessionClassifier.sanitizeZoneId(
       valuesByKey[OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEZONE]?.textValue,
     )
+  }
+  val footprintDraftKeys = remember(aiDraftOrderFlowKeys) {
+    aiDraftOrderFlowKeys.filter { OrderFlowFieldCatalog.isFootprintDraftKey(it) }.toSet()
+  }
+  val liquidityDraftKeys = remember(aiDraftOrderFlowKeys) {
+    aiDraftOrderFlowKeys.filter { OrderFlowFieldCatalog.isBookmapDraftKey(it) }.toSet()
   }
 
   Column(
@@ -163,7 +180,8 @@ fun OrderFlowSectionContent(
           field.key !in aiDraftOrderFlowKeys &&
             !(valuesByKey[field.key] ?: OrderFlowInputValue()).isEmptyFor(field.valueType)
         } + customs.count { def ->
-          !(valuesByKey[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType)
+          def.key !in aiDraftOrderFlowKeys &&
+            !(valuesByKey[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType)
         } + flowItemCount
       }
 
@@ -189,10 +207,16 @@ fun OrderFlowSectionContent(
         isCvdDirectionOverridden = isCvdDirectionOverridden,
         isReadingFootprintChart = isReadingFootprintChart,
         footprintAutofillError = footprintAutofillError,
-        aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
+        footprintDraftKeys = footprintDraftKeys,
         aiAutofillWarnings = aiAutofillWarnings,
         aiAutofillCvdShown = aiAutofillCvdShown,
         pendingTimestampConflicts = pendingTimestampConflicts,
+        isReadingLiquidityChart = isReadingLiquidityChart,
+        liquidityAutofillError = liquidityAutofillError,
+        liquidityDraftKeys = liquidityDraftKeys,
+        liquiditySnapshotDraft = liquiditySnapshotDraft,
+        liquidityAutofillWarnings = liquidityAutofillWarnings,
+        liquidityReferenceLastPrice = liquidityReferenceLastPrice,
         formResetKey = formResetKey,
         onFieldTextChange = onFieldTextChange,
         onFieldBoolChange = onFieldBoolChange,
@@ -218,6 +242,12 @@ fun OrderFlowSectionContent(
         onSaveLiquidityLevel = onSaveLiquidityLevel,
         onDeleteLiquidityLevel = onDeleteLiquidityLevel,
         onLiquidityLimitReached = onLiquidityLimitReached,
+        onRetryLiquidityAutofill = onRetryLiquidityAutofill,
+        onAcceptAllLiquidityAiDrafts = onAcceptAllLiquidityAiDrafts,
+        onAcceptSelectedLiquidityAiDrafts = onAcceptSelectedLiquidityAiDrafts,
+        onDiscardLiquidityAiDrafts = onDiscardLiquidityAiDrafts,
+        onAppendLiquiditySnapshot = onAppendLiquiditySnapshot,
+        onDismissLiquiditySnapshot = onDismissLiquiditySnapshot,
       )
     }
   }
@@ -246,10 +276,16 @@ private fun OrderFlowSubSectionCard(
   isCvdDirectionOverridden: Boolean,
   isReadingFootprintChart: Boolean,
   footprintAutofillError: FootprintAutofillErrorKind?,
-  aiDraftOrderFlowKeys: Set<String>,
+  footprintDraftKeys: Set<String>,
   aiAutofillWarnings: List<String>,
   aiAutofillCvdShown: List<AutofillCvdShownDto>,
   pendingTimestampConflicts: List<AutofillTimestampCollision>,
+  isReadingLiquidityChart: Boolean,
+  liquidityAutofillError: FootprintAutofillErrorKind?,
+  liquidityDraftKeys: Set<String>,
+  liquiditySnapshotDraft: String?,
+  liquidityAutofillWarnings: List<String>,
+  liquidityReferenceLastPrice: BigDecimal?,
   formResetKey: Any,
   onFieldTextChange: (String, String) -> Unit,
   onFieldBoolChange: (String, Boolean?) -> Unit,
@@ -275,6 +311,12 @@ private fun OrderFlowSubSectionCard(
   onSaveLiquidityLevel: (String?, LiquidityLevelData) -> Unit,
   onDeleteLiquidityLevel: (String) -> Unit,
   onLiquidityLimitReached: () -> Unit,
+  onRetryLiquidityAutofill: () -> Unit,
+  onAcceptAllLiquidityAiDrafts: () -> Unit,
+  onAcceptSelectedLiquidityAiDrafts: (Set<String>, Boolean) -> Unit,
+  onDiscardLiquidityAiDrafts: () -> Unit,
+  onAppendLiquiditySnapshot: () -> Unit,
+  onDismissLiquiditySnapshot: () -> Unit,
 ) {
   val isInterpretation = section.defaultKind == ObservationKind.INTERPRETATION
   var expanded by rememberSaveable(section.name) { mutableStateOf(true) }
@@ -383,7 +425,7 @@ private fun OrderFlowSubSectionCard(
                 entryTimeMillis = entryTimeMillis,
                 isReadingChart = isReadingFootprintChart,
                 autofillError = footprintAutofillError,
-                aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
+                aiDraftOrderFlowKeys = footprintDraftKeys,
                 aiAutofillWarnings = aiAutofillWarnings,
                 aiAutofillCvdShown = aiAutofillCvdShown,
                 pendingTimestampConflicts = pendingTimestampConflicts,
@@ -436,6 +478,12 @@ private fun OrderFlowSubSectionCard(
                 chartTimezone = chartTimezone,
                 tradeDateMillis = tradeDateMillis,
                 entryTimeMillis = entryTimeMillis,
+                isReadingChart = isReadingLiquidityChart,
+                autofillError = liquidityAutofillError,
+                aiDraftOrderFlowKeys = liquidityDraftKeys,
+                liquiditySnapshotDraft = liquiditySnapshotDraft,
+                aiAutofillWarnings = liquidityAutofillWarnings,
+                liquidityReferenceLastPrice = liquidityReferenceLastPrice,
                 formResetKey = formResetKey,
                 onFieldTextChange = onFieldTextChange,
                 onFieldBoolChange = onFieldBoolChange,
@@ -446,6 +494,12 @@ private fun OrderFlowSubSectionCard(
                 onRenameCustomField = onRenameCustomField,
                 onHideCustomField = onHideCustomField,
                 onOpenAddCustomField = onOpenAddFieldDialog,
+                onRetryAutofill = onRetryLiquidityAutofill,
+                onAcceptAllDrafts = onAcceptAllLiquidityAiDrafts,
+                onAcceptSelectedDrafts = onAcceptSelectedLiquidityAiDrafts,
+                onDiscardDrafts = onDiscardLiquidityAiDrafts,
+                onAppendSnapshot = onAppendLiquiditySnapshot,
+                onDismissSnapshot = onDismissLiquiditySnapshot,
               )
             }
             else -> {

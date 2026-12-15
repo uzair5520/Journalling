@@ -19,6 +19,19 @@ interface TradeObservationDao {
   @Query("SELECT * FROM trade_observations WHERE trade_id = :tradeId")
   suspend fun getAllObservationsForTrade(tradeId: String): List<TradeObservationEntity>
 
+  @Query(
+    """
+    SELECT o.* FROM trade_observations o
+    INNER JOIN trades t ON t.id = o.trade_id
+    WHERE t.is_deleted = 0
+      AND t.status = 'CLOSED'
+      AND t.net_pnl IS NOT NULL
+      AND o.is_deleted = 0
+      AND UPPER(o.source) != 'AI_DRAFT'
+    """,
+  )
+  fun observeActiveClosedTradeObservations(): Flow<List<TradeObservationEntity>>
+
   @Query("SELECT * FROM trade_observations")
   suspend fun getAllObservationsIncludingDeleted(): List<TradeObservationEntity>
 

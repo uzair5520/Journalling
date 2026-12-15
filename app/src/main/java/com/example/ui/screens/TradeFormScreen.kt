@@ -474,6 +474,11 @@ fun TradeFormScreen(
               aiAutofillWarnings = orderFlowState.aiAutofillWarnings,
               aiAutofillCvdShown = orderFlowState.aiAutofillCvdShown,
               pendingTimestampConflicts = orderFlowState.pendingTimestampConflicts,
+              isReadingLiquidityChart = orderFlowState.isReadingLiquidityChart,
+              liquidityAutofillError = orderFlowState.liquidityAutofillError,
+              liquiditySnapshotDraft = orderFlowState.liquiditySnapshotDraft,
+              liquidityAutofillWarnings = orderFlowState.liquidityAutofillWarnings,
+              liquidityReferenceLastPrice = orderFlowState.liquidityReferenceLastPrice,
               formResetKey = formGeneration,
               onFieldTextChange = tradeViewModel::updateOrderFlowText,
               onFieldBoolChange = tradeViewModel::updateOrderFlowBool,
@@ -499,6 +504,15 @@ fun TradeFormScreen(
               onSaveLiquidityLevel = tradeViewModel::saveLiquidityLevel,
               onDeleteLiquidityLevel = tradeViewModel::deleteLiquidityLevel,
               onLiquidityLimitReached = { onShowMessage(R.string.of_liq_limit_reached) },
+              onRetryLiquidityAutofill = tradeViewModel::retryLiquidityAutofill,
+              onAcceptAllLiquidityAiDrafts = tradeViewModel::acceptAllLiquidityAiDrafts,
+              onAcceptSelectedLiquidityAiDrafts = tradeViewModel::acceptSelectedLiquidityAiDrafts,
+              onDiscardLiquidityAiDrafts = tradeViewModel::discardLiquidityAiDrafts,
+              onAppendLiquiditySnapshot = {
+                tradeViewModel.appendLiquiditySnapshot()
+                onShowMessage(R.string.of_liq_ai_snapshot_appended)
+              },
+              onDismissLiquiditySnapshot = tradeViewModel::dismissLiquiditySnapshot,
             )
           }
         }

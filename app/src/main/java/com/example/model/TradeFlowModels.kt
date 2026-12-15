@@ -11,7 +11,7 @@ import java.math.RoundingMode
 import java.util.UUID
 
 const val MAX_FOOTPRINT_CANDLES_PER_TRADE = 40
-const val MAX_LIQUIDITY_LEVELS_PER_TRADE = 20
+const val MAX_LIQUIDITY_LEVELS_PER_TRADE = 40
 const val DEFAULT_CHART_TIMEZONE = KARACHI_ZONE_ID
 const val CVD_VISIBLE_WINDOW_NOTE =
   "CoinGlass CVD depends on the chart's visible window, so values from different screenshots may not match."
@@ -104,7 +104,10 @@ enum class LiquiditySide(
 
   companion object {
     fun fromWire(value: String?): LiquiditySide =
-      entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) } ?: BUY_SIDE
+      fromWireOrNull(value) ?: BUY_SIDE
+
+    fun fromWireOrNull(value: String?): LiquiditySide? =
+      entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
   }
 }
 
@@ -417,7 +420,7 @@ data class CvdPointData(
 
 @Immutable
 data class LiquidityLevelData(
-  val side: LiquiditySide = LiquiditySide.BUY_SIDE,
+  val side: LiquiditySide? = null,
   val levelType: LiquidityLevelType? = null,
   val priceFrom: BigDecimal? = null,
   val priceTo: BigDecimal? = null,
@@ -427,6 +430,9 @@ data class LiquidityLevelData(
   val status: LiquidityStatus? = null,
   val timeMillis: Long? = null,
   val role: LiquidityRole? = null,
+  val wallSide: String? = null,
+  val liqSide: String? = null,
+  val origin: String? = null,
   val notes: String? = null,
 ) {
   fun normalizedBounds(): Pair<BigDecimal, BigDecimal>? {
@@ -456,7 +462,8 @@ data class LiquidityLevelData(
   }
 
   fun hasAnyData(): Boolean =
-    levelType != null ||
+    side != null ||
+      levelType != null ||
       priceFrom != null ||
       priceTo != null ||
       size != null ||
@@ -465,6 +472,9 @@ data class LiquidityLevelData(
       status != null ||
       timeMillis != null ||
       role != null ||
+      !wallSide.isNullOrBlank() ||
+      !liqSide.isNullOrBlank() ||
+      !origin.isNullOrBlank() ||
       !notes.isNullOrBlank()
 }
 
@@ -837,6 +847,9 @@ object LiquidityLevelCodec {
     "status",
     "time_millis",
     "role",
+    "wall_side",
+    "liq_side",
+    "origin",
     "notes",
   )
 
@@ -844,7 +857,7 @@ object LiquidityLevelCodec {
     val buffer = Buffer()
     JsonWriter.of(buffer).use { writer ->
       writer.beginObject()
-      writer.name("side").value(level.side.name)
+      level.side?.let { writer.name("side").value(it.name) }
       level.levelType?.let { writer.name("level_type").value(it.name) }
       level.priceFrom?.let { writer.name("price_from").jsonValue(cleanPlainString(it)) }
       level.priceTo?.let { writer.name("price_to").jsonValue(cleanPlainString(it)) }
@@ -854,6 +867,9 @@ object LiquidityLevelCodec {
       level.status?.let { writer.name("status").value(it.name) }
       level.timeMillis?.let { writer.name("time_millis").value(it) }
       level.role?.let { writer.name("role").value(it.name) }
+      level.wallSide?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("wall_side").value(it) }
+      level.liqSide?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("liq_side").value(it) }
+      level.origin?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("origin").value(it) }
       level.notes?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("notes").value(it) }
       writer.endObject()
     }
@@ -863,7 +879,7 @@ object LiquidityLevelCodec {
   fun decode(raw: String?): LiquidityLevelData {
     if (raw.isNullOrBlank()) return LiquidityLevelData()
     return runCatching {
-      var side = LiquiditySide.BUY_SIDE
+      var side: LiquiditySide? = null
       var levelType: LiquidityLevelType? = null
       var priceFrom: BigDecimal? = null
       var priceTo: BigDecimal? = null
@@ -873,6 +889,9 @@ object LiquidityLevelCodec {
       var status: LiquidityStatus? = null
       var timeMillis: Long? = null
       var role: LiquidityRole? = null
+      var wallSide: String? = null
+      var liqSide: String? = null
+      var origin: String? = null
       var notes: String? = null
 
       JsonReader.of(Buffer().writeUtf8(raw)).use { reader ->
@@ -880,7 +899,7 @@ object LiquidityLevelCodec {
         reader.beginObject()
         while (reader.hasNext()) {
           when (reader.selectName(options)) {
-            0 -> side = LiquiditySide.fromWire(reader.readNullableNonBlankString())
+            0 -> side = LiquiditySide.fromWireOrNull(reader.readNullableNonBlankString())
             1 -> levelType = LiquidityLevelType.fromWire(reader.readNullableNonBlankString())
             2 -> priceFrom = reader.readNullableBigDecimal()
             3 -> priceTo = reader.readNullableBigDecimal()
@@ -890,7 +909,10 @@ object LiquidityLevelCodec {
             7 -> status = LiquidityStatus.fromWire(reader.readNullableNonBlankString())
             8 -> timeMillis = reader.readNullableLong()
             9 -> role = LiquidityRole.fromWire(reader.readNullableNonBlankString())
-            10 -> notes = reader.readNullableNonBlankString()
+            10 -> wallSide = reader.readNullableNonBlankString()
+            11 -> liqSide = reader.readNullableNonBlankString()
+            12 -> origin = reader.readNullableNonBlankString()
+            13 -> notes = reader.readNullableNonBlankString()
             else -> {
               reader.skipName()
               reader.skipValue()
@@ -911,6 +933,9 @@ object LiquidityLevelCodec {
         status = status,
         timeMillis = timeMillis,
         role = role,
+        wallSide = wallSide,
+        liqSide = liqSide,
+        origin = origin,
         notes = notes,
       )
     }.getOrDefault(LiquidityLevelData())
@@ -960,6 +985,7 @@ object LiquiditySummaryCalculator {
     var bestBelow: NearestLiquidityLevel? = null
 
     for ((item, level) in levels) {
+      if (item.isDeleted || item.source == TradeFlowSource.AI_DRAFT) continue
       val (low, high) = level.normalizedBounds() ?: continue
       val (isAbove, distance) = when {
         low.compareTo(entryPrice) > 0 -> true to cleanNumber(low.subtract(entryPrice))

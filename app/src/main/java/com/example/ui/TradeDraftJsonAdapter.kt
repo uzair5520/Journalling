@@ -89,6 +89,9 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "aiAutofillWarnings",
     "aiAutofillCvdShown",
     "pendingTimestampConflicts",
+    "liquiditySnapshotDraft",
+    "liquidityAutofillWarnings",
+    "liquidityReferenceLastPriceText",
   )
 
   private val draftValueOptions: JsonReader.Options = JsonReader.Options.of(
@@ -208,6 +211,9 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     var aiAutofillWarnings: List<String> = emptyList()
     var aiAutofillCvdShown: List<AutofillCvdShownDto> = emptyList()
     var pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList()
+    var liquiditySnapshotDraft: String? = null
+    var liquidityAutofillWarnings: List<String> = emptyList()
+    var liquidityReferenceLastPriceText: String? = null
 
     reader.beginObject()
     while (reader.hasNext()) {
@@ -348,6 +354,9 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
         72 -> aiAutofillWarnings = readStringList(reader)
         73 -> aiAutofillCvdShown = readCvdShownDraftList(reader)
         74 -> pendingTimestampConflicts = readCollisionDraftList(reader)
+        75 -> liquiditySnapshotDraft = readNullableString(reader)
+        76 -> liquidityAutofillWarnings = readStringList(reader)
+        77 -> liquidityReferenceLastPriceText = readNullableString(reader)
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -432,6 +441,9 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       aiAutofillWarnings = aiAutofillWarnings,
       aiAutofillCvdShown = aiAutofillCvdShown,
       pendingTimestampConflicts = pendingTimestampConflicts,
+      liquiditySnapshotDraft = liquiditySnapshotDraft,
+      liquidityAutofillWarnings = liquidityAutofillWarnings,
+      liquidityReferenceLastPriceText = liquidityReferenceLastPriceText,
     )
   }
 
@@ -582,6 +594,12 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       writer.endObject()
     }
     writer.endArray()
+    writer.name("liquiditySnapshotDraft").value(value.liquiditySnapshotDraft)
+    writer.name("liquidityAutofillWarnings")
+    writer.beginArray()
+    value.liquidityAutofillWarnings.forEach { writer.value(it) }
+    writer.endArray()
+    writer.name("liquidityReferenceLastPriceText").value(value.liquidityReferenceLastPriceText)
     writer.endObject()
   }
 

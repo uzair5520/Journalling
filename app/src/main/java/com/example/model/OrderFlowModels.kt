@@ -182,6 +182,15 @@ object OrderFlowFieldCatalog {
   const val KEY_CVD_DIVERGENCE_PRICE_1 = "cvd_divergence_price_1"
   const val KEY_CVD_DIVERGENCE_PRICE_2 = "cvd_divergence_price_2"
   const val KEY_CVD_NOTES = "cvd_notes"
+  const val KEY_LIQUIDITY_NOTES = "liquidity_notes"
+
+  fun isFootprintDraftKey(key: String): Boolean =
+    key == KEY_FOOTPRINT_CHART_SCOPE ||
+      key == KEY_FOOTPRINT_CHART_TIMEFRAME ||
+      key == KEY_FOOTPRINT_NAKED_POC_LEVELS
+
+  fun isBookmapDraftKey(key: String): Boolean =
+    key.startsWith("pack_bm_")
 
   val builtInFields: List<BuiltInObservationField> = listOf(
     // A. Footprint chart metadata & trade-level observations (Observed)

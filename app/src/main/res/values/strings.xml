@@ -144,8 +144,8 @@
     <string name="settings_ai_review_privacy_note">When turned on, tapping Generate review sends the text of the period\u2019s entries (up to 40, each shortened) to your Supabase Edge Function and an AI service. Requires signing in and an internet connection.</string>
     <string name="settings_section_ai_chart_reading">AI chart reading</string>
     <string name="settings_ai_chart_reading_title">AI chart reading</string>
-    <string name="settings_ai_chart_reading_description">Read candle tables, chart info, and naked POC levels from Footprint screenshots.</string>
-    <string name="settings_ai_chart_reading_privacy_note">When ON, footprint screenshots I attach are sent to an AI service automatically to read the candle table (shrunk to max 1600 px, up to 3 per request). Requires signing in and an internet connection.</string>
+    <string name="settings_ai_chart_reading_description">Read candle tables from Footprint charts and liquidity levels from Heatmap, Bookmap, or DOM screenshots.</string>
+    <string name="settings_ai_chart_reading_privacy_note">When ON, footprint and liquidity screenshots I attach are sent to an AI service automatically (shrunk to max 1600 px, up to 3 per request). Requires signing in and an internet connection.</string>
     <string name="photos_suggest_caption">Suggest caption</string>
     <string name="photos_suggesting_caption">Suggesting…</string>
     <string name="caption_choose_photo_title">Choose a photo</string>
@@ -643,7 +643,7 @@
     <string name="of_liq_add_level">Add level</string>
     <string name="of_liq_sheet_add_title">Add liquidity level</string>
     <string name="of_liq_sheet_edit_title">Edit liquidity level</string>
-    <string name="of_liq_limit_reached">Maximum 20 liquidity levels per trade.</string>
+    <string name="of_liq_limit_reached">Maximum 40 liquidity levels per trade.</string>
     <string name="of_liq_empty_group">No levels recorded yet.</string>
     <string name="of_liq_count_badge">%1$d</string>
     <string name="of_liq_ladder_title">Liquidity ladder</string>
@@ -785,4 +785,151 @@
     <string name="of_fp_ai_review_needs_review">Needs review</string>
     <string name="of_fp_ai_review_conflict_tag">Conflict</string>
     <string name="of_fp_ai_edited_becomes_user">Saving changes marks this candle as User-entered</string>
+    <string name="of_liq_other_group">Other liquidity levels</string>
+    <string name="of_liq_side_unspecified">Other</string>
+    <string name="of_liq_ai_draft_banner_counts">%1$d level(s) · excluded from nearest summary &amp; counts until accepted</string>
+    <string name="of_liq_ai_draft_banner_bookmap_only">Bookmap AI pre-fills ready · excluded until accepted</string>
+    <string name="of_liq_ai_review_title">Review liquidity AI draft</string>
+    <string name="of_liq_ai_review_subtitle">Nearest 20 levels ticked by default. Tap any level to edit (edited levels become User entries).</string>
+    <string name="of_liq_ai_review_bookmap_title">Bookmap starter pack pre-fills</string>
+    <string name="of_liq_ai_edited_becomes_user">Saving changes marks this level as User-entered</string>
+    <string name="of_liq_ai_snapshot_title">Chart snapshot draft for Notes</string>
+    <string name="of_liq_ai_snapshot_hint">Appends to your existing Notes without overwriting.</string>
+    <string name="of_liq_ai_append_snapshot">Append snapshot</string>
+    <string name="of_liq_ai_dismiss_snapshot">Dismiss</string>
+    <string name="of_liq_ai_snapshot_appended">Snapshot appended to notes</string>
+
+    <!-- Stage T6: Trade Statistics -->
+    <string name="trades_mode_list">List</string>
+    <string name="trades_mode_stats">Stats</string>
+    <string name="stats_info_cd">Metrics guide</string>
+    <string name="stats_disclaimer">These show patterns in your data, not proof of cause.</string>
+    <string name="stats_low_sample">Low sample</string>
+    <string name="stats_based_on_trades">n=%1$d</string>
+    <string name="stats_based_on_of_trades">%1$d of %2$d trades</string>
+    <plurals name="stats_closed_trades_subtitle">
+        <item quantity="one">%1$d closed trade with known Net P&amp;L</item>
+        <item quantity="other">%1$d closed trades with known Net P&amp;L</item>
+    </plurals>
+
+    <!-- Filters -->
+    <string name="stats_period_this_week">This week</string>
+    <string name="stats_period_this_month">This month</string>
+    <string name="stats_period_this_year">This year</string>
+    <string name="stats_period_all">All</string>
+    <string name="stats_period_custom">Custom</string>
+    <string name="stats_filter_all">All</string>
+    <string name="stats_filter_instrument">Instrument: %1$s</string>
+    <string name="stats_filter_session">Session: %1$s</string>
+    <string name="stats_filter_direction">Direction: %1$s</string>
+    <string name="stats_filter_strategy">Strategy: %1$s</string>
+    <string name="stats_filter_setup">Setup: %1$s</string>
+    <string name="stats_filter_reset">Reset filters</string>
+    <string name="stats_custom_date_title">Custom date range (PKT)</string>
+
+    <!-- Empty states -->
+    <string name="stats_empty_no_closed_title">No closed trades yet</string>
+    <string name="stats_empty_no_closed_body">Statistics appear once you have at least one closed trade with a known Net P&amp;L.</string>
+    <string name="stats_empty_filtered_title">No matching closed trades</string>
+    <string name="stats_empty_filtered_body">Try widening the date range or resetting one of the active filters.</string>
+    <string name="stats_back_to_list">View trades list</string>
+
+    <!-- Headline cards -->
+    <string name="stats_section_headline">Performance summary</string>
+    <string name="stats_metric_closed_trades">Closed trades</string>
+    <string name="stats_metric_w_l_be">Wins / Losses / BE</string>
+    <string name="stats_metric_w_l_be_value">%1$d / %2$d / %3$d</string>
+    <string name="stats_metric_win_rate">Win rate</string>
+    <string name="stats_metric_net_pnl">Net P&amp;L</string>
+    <string name="stats_metric_gross_profit">Gross profit</string>
+    <string name="stats_metric_gross_loss">Gross loss</string>
+    <string name="stats_metric_profit_factor">Profit factor</string>
+    <string name="stats_metric_expectancy">Expectancy</string>
+    <string name="stats_metric_avg_r">Average realised R</string>
+    <string name="stats_metric_avg_win">Average win</string>
+    <string name="stats_metric_avg_loss">Average loss</string>
+    <string name="stats_metric_largest_win">Largest win</string>
+    <string name="stats_metric_largest_loss">Largest loss</string>
+    <string name="stats_metric_max_streaks">Max streaks (W / L)</string>
+    <string name="stats_metric_max_streaks_value">%1$dW / %2$dL</string>
+    <string name="stats_metric_max_drawdown">Max drawdown</string>
+    <string name="stats_metric_avg_hold_time">Avg holding time</string>
+
+    <!-- Charts -->
+    <string name="stats_chart_equity_title">Equity curve</string>
+    <string name="stats_chart_equity_subtitle">Cumulative Net P&amp;L in chronological order</string>
+    <string name="stats_chart_daily_title">Daily Net P&amp;L (PKT)</string>
+    <string name="stats_chart_daily_subtitle">Grouped by Asia/Karachi calendar day</string>
+    <string name="stats_chart_best_day">Best day: %1$s (%2$s)</string>
+    <string name="stats_chart_worst_day">Worst day: %1$s (%2$s)</string>
+    <string name="stats_chart_active_days">%1$d active days</string>
+    <string name="stats_chart_final_equity">Final: %1$s</string>
+    <string name="stats_chart_peak_trough_dd">Max DD: %1$s</string>
+
+    <!-- Breakdown tables -->
+    <string name="stats_section_breakdowns">Breakdowns</string>
+    <string name="stats_breakdown_session">By session</string>
+    <string name="stats_breakdown_kill_zone">Kill zone vs outside</string>
+    <string name="stats_breakdown_instrument">By instrument</string>
+    <string name="stats_breakdown_direction">By direction</string>
+    <string name="stats_breakdown_strategy">By strategy</string>
+    <string name="stats_breakdown_setup">By setup</string>
+    <string name="stats_breakdown_day_of_week">By day of week (PKT)</string>
+    <string name="stats_breakdown_hour_of_day">By hour of day (PKT)</string>
+    <string name="stats_kz_inside">In kill zone</string>
+    <string name="stats_kz_outside">Outside kill zone</string>
+    <string name="stats_not_set">Not set</string>
+    <string name="stats_dow_mon">Monday</string>
+    <string name="stats_dow_tue">Tuesday</string>
+    <string name="stats_dow_wed">Wednesday</string>
+    <string name="stats_dow_thu">Thursday</string>
+    <string name="stats_dow_fri">Friday</string>
+    <string name="stats_dow_sat">Saturday</string>
+    <string name="stats_dow_sun">Sunday</string>
+    <string name="stats_col_bucket">Group</string>
+    <string name="stats_col_trades">Trades</string>
+    <string name="stats_col_win_rate">Win %</string>
+    <string name="stats_col_net_pnl">Net P&amp;L</string>
+    <string name="stats_col_avg_r">Avg R</string>
+
+    <!-- Order flow performance -->
+    <string name="stats_section_order_flow">Order flow performance</string>
+    <string name="stats_order_flow_signals_subtitle">Only trades with each signal logged are counted</string>
+    <string name="stats_section_interpretation">Order flow interpretation</string>
+    <string name="stats_of_cvd_conf_or_div">CVD / Delta divergence</string>
+    <string name="stats_of_liquidity_sweep">Liquidity sweep before entry</string>
+    <string name="stats_with_label">With</string>
+    <string name="stats_without_label">Without</string>
+    <string name="stats_of_choice_bullish">Bullish</string>
+    <string name="stats_of_choice_bearish">Bearish</string>
+    <string name="stats_of_choice_neutral">Neutral</string>
+    <string name="stats_of_choice_confirmed">Confirmed</string>
+    <string name="stats_of_choice_unconfirmed">Unconfirmed</string>
+    <string name="stats_yes">Yes</string>
+    <string name="stats_no">No</string>
+
+    <!-- Psychology & discipline -->
+    <string name="stats_section_psychology">Psychology &amp; discipline</string>
+    <string name="stats_psych_ratings_title">Ratings &amp; scorecard: Wins vs Losses</string>
+    <string name="stats_psych_wins_col">Wins</string>
+    <string name="stats_psych_losses_col">Losses</string>
+    <string name="stats_psych_scorecard">Scorecard total (/ 40)</string>
+    <string name="stats_psych_flags_title">Discipline &amp; behavior flags</string>
+    <string name="stats_psych_mistakes_title">Mistake frequency &amp; impact</string>
+    <string name="stats_psych_mistakes_empty">No mistakes logged in matching closed trades.</string>
+    <string name="stats_psych_total_impact">Total logged mistake impact</string>
+    <string name="stats_psych_impact_value">Impact: %1$s</string>
+
+    <!-- Info bottom sheet -->
+    <string name="stats_info_title">How statistics are calculated</string>
+    <string name="stats_info_rules_title">Data &amp; accuracy rules</string>
+    <string name="stats_info_rules_body">Only non-deleted CLOSED trades with a known Net P&amp;L are included. AI draft items and deleted child records are always excluded. Missing fields are never treated as zero and display \"-\" with the exact sample count. Dates, days of week, and hours use Asia/Karachi (PKT) from exit time (falling back to entry time, then trade date).</string>
+    <string name="stats_info_metrics_title">Metric definitions</string>
+    <string name="stats_info_win_rate">Win rate: Percentage of closed trades resolved as Win.</string>
+    <string name="stats_info_profit_factor">Profit factor: Gross profit divided by absolute gross loss (shows \"-\" when there are no losing trades).</string>
+    <string name="stats_info_expectancy">Expectancy: Mean Net P&amp;L per closed trade (Total Net P&amp;L divided by closed trade count).</string>
+    <string name="stats_info_avg_r">Average realised R: Mean realised R across trades where realised R is known (initial risk &gt; 0).</string>
+    <string name="stats_info_drawdown">Max drawdown: Largest peak-to-trough decline in cumulative Net P&amp;L ordered chronologically.</string>
+    <string name="stats_info_hold_time">Average holding time: Mean time from entry to exit across trades with both timestamps set.</string>
+    <string name="stats_info_low_sample">Low sample: Any group or comparison with fewer than 10 trades is flagged as low sample.</string>
 </resources>

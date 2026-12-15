@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,13 +25,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -57,13 +63,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextLayoutResult
@@ -74,6 +85,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.BuiltInObservationField
+import com.example.model.DEFAULT_REVIEW_LIQUIDITY_SELECT_LIMIT
+import com.example.model.LiquidityAutofillMapper
 import com.example.model.LiquidityIntensity
 import com.example.model.LiquidityLevelData
 import com.example.model.LiquidityLevelType
@@ -85,12 +98,13 @@ import com.example.model.LiquiditySummary
 import com.example.model.MAX_LIQUIDITY_LEVELS_PER_TRADE
 import com.example.model.NearestLiquidityLevel
 import com.example.model.ObservationFieldDef
-import com.example.model.ObservationValueType
 import com.example.model.OrderFlowInputValue
 import com.example.model.OrderFlowNumberParser
 import com.example.model.TradeCalculator
 import com.example.model.TradeFlowItem
+import com.example.model.TradeFlowSource
 import com.example.model.TradeSessionClassifier
+import com.example.ui.FootprintAutofillErrorKind
 import com.example.ui.theme.LocalTradeColors
 import java.math.BigDecimal
 import kotlin.math.abs
@@ -114,6 +128,12 @@ fun LiquiditySection(
   chartTimezone: String,
   tradeDateMillis: Long,
   entryTimeMillis: Long?,
+  isReadingChart: Boolean = false,
+  autofillError: FootprintAutofillErrorKind? = null,
+  aiDraftOrderFlowKeys: Set<String> = emptySet(),
+  liquiditySnapshotDraft: String? = null,
+  aiAutofillWarnings: List<String> = emptyList(),
+  liquidityReferenceLastPrice: BigDecimal? = null,
   formResetKey: Any,
   onFieldTextChange: (String, String) -> Unit,
   onFieldBoolChange: (String, Boolean?) -> Unit,
@@ -124,8 +144,16 @@ fun LiquiditySection(
   onRenameCustomField: (ObservationFieldDef) -> Unit,
   onHideCustomField: (String) -> Unit,
   onOpenAddCustomField: () -> Unit,
+  onRetryAutofill: () -> Unit = {},
+  onAcceptAllDrafts: () -> Unit = {},
+  onAcceptSelectedDrafts: (Set<String>, Boolean) -> Unit = { _, _ -> },
+  onDiscardDrafts: () -> Unit = {},
+  onAppendSnapshot: () -> Unit = {},
+  onDismissSnapshot: () -> Unit = {},
 ) {
   val tradeColors = LocalTradeColors.current
+  val flushRegistry = LocalTextFlushRegistry.current
+  val focusManager = LocalFocusManager.current
 
   val buySideLevels = remember(levels) {
     levels.filter { it.second.side == LiquiditySide.BUY_SIDE }
@@ -133,6 +161,13 @@ fun LiquiditySection(
   val sellSideLevels = remember(levels) {
     levels.filter { it.second.side == LiquiditySide.SELL_SIDE }
   }
+  val otherSideLevels = remember(levels) {
+    levels.filter { it.second.side == null }
+  }
+  val draftLevels = remember(levels) {
+    levels.filter { it.first.source == TradeFlowSource.AI_DRAFT }
+  }
+  val hasAnyAiDrafts = draftLevels.isNotEmpty() || aiDraftOrderFlowKeys.isNotEmpty()
 
   val activeBuiltIns = remember(builtInFields) {
     builtInFields.filterNot { it.key in LEGACY_LIQUIDITY_KEYS }
@@ -151,16 +186,17 @@ fun LiquiditySection(
 
   var showLevelDialog by rememberSaveable { mutableStateOf(false) }
   var editingLevelItemId by rememberSaveable { mutableStateOf<String?>(null) }
-  var dialogInitialSideName by rememberSaveable { mutableStateOf(LiquiditySide.BUY_SIDE.name) }
+  var dialogInitialSideName by rememberSaveable { mutableStateOf<String?>(LiquiditySide.BUY_SIDE.name) }
   var dialogInitialTypeName by rememberSaveable { mutableStateOf<String?>(null) }
+  var showReviewDraftsSheet by rememberSaveable { mutableStateOf(false) }
   var derivativesExpanded by rememberSaveable { mutableStateOf(false) }
 
-  val openAddLevel: (LiquiditySide, LiquidityLevelType?) -> Unit = { side, presetType ->
+  val openAddLevel: (LiquiditySide?, LiquidityLevelType?) -> Unit = { side, presetType ->
     if (levels.size >= MAX_LIQUIDITY_LEVELS_PER_TRADE) {
       onLimitReached()
     } else {
       editingLevelItemId = null
-      dialogInitialSideName = side.name
+      dialogInitialSideName = side?.name
       dialogInitialTypeName = presetType?.name
       showLevelDialog = true
     }
@@ -170,6 +206,106 @@ fun LiquiditySection(
     editingLevelItemId = itemId
     dialogInitialTypeName = null
     showLevelDialog = true
+  }
+
+  // 0. AI liquidity reading status / retry chip + AI draft review banner
+  if (isReadingChart) {
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("of_liq_reading_chip"),
+      color = MaterialTheme.colorScheme.secondaryContainer,
+      shape = RoundedCornerShape(999.dp),
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        CircularProgressIndicator(
+          modifier = Modifier.size(14.dp),
+          strokeWidth = 2.dp,
+          color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        Text(
+          text = stringResource(R.string.of_fp_reading_chart),
+          style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+          color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+      }
+    }
+  } else if (autofillError != null) {
+    val errorTextRes = when (autofillError) {
+      FootprintAutofillErrorKind.OFFLINE -> R.string.of_fp_reading_offline
+      FootprintAutofillErrorKind.SIGNED_OUT -> R.string.of_fp_reading_signed_out
+      FootprintAutofillErrorKind.FAILED,
+      FootprintAutofillErrorKind.NOT_CONFIGURED,
+      FootprintAutofillErrorKind.IMAGE_PREP_FAILED,
+      -> R.string.of_fp_reading_failed
+    }
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(999.dp))
+        .clickable(onClick = onRetryAutofill)
+        .testTag("of_liq_retry_chip"),
+      color = MaterialTheme.colorScheme.errorContainer,
+      shape = RoundedCornerShape(999.dp),
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .defaultMinSize(minHeight = 40.dp)
+          .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          modifier = Modifier.weight(1f),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.WarningAmber,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.size(16.dp),
+          )
+          Text(
+            text = stringResource(errorTextRes),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Refresh,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.size(15.dp),
+          )
+          Text(
+            text = stringResource(R.string.of_fp_reading_retry),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onErrorContainer,
+          )
+        }
+      }
+    }
+  }
+
+  if (hasAnyAiDrafts) {
+    LiquidityAiDraftsBanner(
+      draftLevelCount = draftLevels.size,
+      onAcceptAll = onAcceptAllDrafts,
+      onReview = { showReviewDraftsSheet = true },
+      onDiscard = onDiscardDrafts,
+    )
   }
 
   // 1. Auto Summary card
@@ -217,7 +353,37 @@ fun LiquiditySection(
     testTag = "of_liq_sell_side_group",
   )
 
-  // 5. Kept Section D built-in controls
+  // 4b. Other Liquidity Levels Group (shown when OTHER levels with side == null exist)
+  if (otherSideLevels.isNotEmpty()) {
+    LiquiditySideGroupCard(
+      side = null,
+      title = stringResource(R.string.of_liq_other_group),
+      accentColor = MaterialTheme.colorScheme.secondary,
+      headerContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+      groupLevels = otherSideLevels,
+      totalCount = levels.size,
+      chartTimezone = chartTimezone,
+      onAddClick = { openAddLevel(null, LiquidityLevelType.OTHER) },
+      onPresetClick = {},
+      onRowClick = openEditLevel,
+      testTag = "of_liq_other_group",
+    )
+  }
+
+  // 5. Chart snapshot draft for Notes (never overwrites user text)
+  if (!liquiditySnapshotDraft.isNullOrBlank()) {
+    LiquiditySnapshotDraftCard(
+      snapshotText = liquiditySnapshotDraft,
+      onAppendClick = {
+        focusManager.clearFocus()
+        flushRegistry?.flushAll()
+        onAppendSnapshot()
+      },
+      onDismissClick = onDismissSnapshot,
+    )
+  }
+
+  // 6. Kept Section D built-in controls
   HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
   activeBuiltIns.forEach { field ->
     val currentValue = valuesByKey[field.key] ?: OrderFlowInputValue()
@@ -234,7 +400,7 @@ fun LiquiditySection(
     )
   }
 
-  // 6. Legacy text fields (only rendered if non-blank on an existing trade)
+  // 7. Legacy text fields (only rendered if non-blank on an existing trade)
   if (legacyPopulatedFields.isNotEmpty()) {
     Surface(
       modifier = Modifier
@@ -273,7 +439,7 @@ fun LiquiditySection(
     }
   }
 
-  // 7. User-defined Section D custom fields
+  // 8. User-defined Section D custom fields
   if (userCustomFields.isNotEmpty()) {
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     userCustomFields.forEachIndexed { index, custom ->
@@ -295,19 +461,24 @@ fun LiquiditySection(
     }
   }
 
-  // 8. Collapsed-by-default "Derivatives context" expandable group (CoinGlass & Bookmap fields)
-  val derivativesFilledCount = remember(derivativesFields, valuesByKey) {
+  // 9. Collapsed-by-default "Derivatives context" expandable group (CoinGlass & Bookmap fields)
+  val derivativesFilledCount = remember(derivativesFields, valuesByKey, aiDraftOrderFlowKeys) {
     derivativesFields.count { def ->
-      !(valuesByKey[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType)
+      def.key !in aiDraftOrderFlowKeys &&
+        !(valuesByKey[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType)
     }
   }
+  val hasBookmapDrafts = aiDraftOrderFlowKeys.isNotEmpty()
   Surface(
     modifier = Modifier
       .fillMaxWidth()
       .testTag("of_liq_derivatives_card"),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
     shape = MaterialTheme.shapes.small,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    border = BorderStroke(
+      width = 1.dp,
+      color = if (hasBookmapDrafts) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant,
+    ),
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
       Row(
@@ -335,6 +506,9 @@ fun LiquiditySection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
+        if (hasBookmapDrafts) {
+          AiDraftBadgeChip()
+        }
         if (derivativesFilledCount > 0) {
           Text(
             text = derivativesFilledCount.toString(),
@@ -348,7 +522,7 @@ fun LiquiditySection(
         Icon(
           imageVector = if (derivativesExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
           contentDescription = stringResource(
-            if (derivativesExpanded) R.string.trade_section_collapse_cd else R.string.trade_section_expand_cd,
+            if (expandedOrFalse(derivativesExpanded)) R.string.trade_section_collapse_cd else R.string.trade_section_expand_cd,
           ),
           tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -388,20 +562,22 @@ fun LiquiditySection(
                 custom.key.startsWith("pack_bm_") -> stringResource(R.string.order_flow_badge_bookmap)
                 else -> stringResource(R.string.order_flow_badge_custom)
               }
-              CustomOrderFlowFieldRow(
-                fieldDef = custom,
-                badgeText = badgeText,
-                canMoveUp = index > 0,
-                canMoveDown = index < derivativesFields.lastIndex,
-                currentValue = currentValue,
-                resetKey = formResetKey,
-                onTextChange = { text -> onFieldTextChange(custom.key, text) },
-                onBoolChange = { bool -> onFieldBoolChange(custom.key, bool) },
-                onMoveUp = { onMoveCustomField(custom.id, true) },
-                onMoveDown = { onMoveCustomField(custom.id, false) },
-                onRename = { onRenameCustomField(custom) },
-                onHide = { onHideCustomField(custom.id) },
-              )
+              LiquidityAiDraftPrefillWrapper(isDraft = custom.key in aiDraftOrderFlowKeys) {
+                CustomOrderFlowFieldRow(
+                  fieldDef = custom,
+                  badgeText = badgeText,
+                  canMoveUp = index > 0,
+                  canMoveDown = index < derivativesFields.lastIndex,
+                  currentValue = currentValue,
+                  resetKey = formResetKey,
+                  onTextChange = { text -> onFieldTextChange(custom.key, text) },
+                  onBoolChange = { bool -> onFieldBoolChange(custom.key, bool) },
+                  onMoveUp = { onMoveCustomField(custom.id, true) },
+                  onMoveDown = { onMoveCustomField(custom.id, false) },
+                  onRename = { onRenameCustomField(custom) },
+                  onHide = { onHideCustomField(custom.id) },
+                )
+              }
             }
           }
         }
@@ -412,12 +588,14 @@ fun LiquiditySection(
   if (showLevelDialog) {
     val editingPair = editingLevelItemId?.let { id -> levels.firstOrNull { it.first.id == id } }
     val initialLevel = editingPair?.second ?: LiquidityLevelData(
-      side = LiquiditySide.fromWire(dialogInitialSideName),
+      side = LiquiditySide.fromWireOrNull(dialogInitialSideName),
       levelType = LiquidityLevelType.fromWire(dialogInitialTypeName),
     )
+    val isEditingAiDraft = editingPair?.first?.source == TradeFlowSource.AI_DRAFT
     AddEditLiquidityLevelDialog(
       editingItemId = editingPair?.first?.id,
       initialLevel = initialLevel,
+      isEditingAiDraft = isEditingAiDraft,
       chartTimezone = chartTimezone,
       tradeDateMillis = tradeDateMillis,
       entryTimeMillis = entryTimeMillis,
@@ -439,6 +617,301 @@ fun LiquiditySection(
         }
       },
     )
+  }
+
+  if (showReviewDraftsSheet && hasAnyAiDrafts) {
+    val confirmedCount = levels.count { it.first.source != TradeFlowSource.AI_DRAFT }
+    ReviewLiquidityDraftsSheet(
+      draftLevels = draftLevels,
+      confirmedLevelsCount = confirmedCount,
+      referencePrice = entryPrice ?: liquidityReferenceLastPrice,
+      aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
+      customFields = derivativesFields,
+      valuesByKey = valuesByKey,
+      warnings = aiAutofillWarnings,
+      onDismiss = { showReviewDraftsSheet = false },
+      onEditLevel = { id -> openEditLevel(id) },
+      onAcceptSelected = { selectedIds, acceptBookmapPrefills ->
+        showReviewDraftsSheet = false
+        onAcceptSelectedDrafts(selectedIds, acceptBookmapPrefills)
+      },
+      onDiscardDrafts = {
+        showReviewDraftsSheet = false
+        onDiscardDrafts()
+      },
+    )
+  }
+}
+
+private fun expandedOrFalse(value: Boolean): Boolean = value
+
+@Composable
+private fun AiDraftBadgeChip() {
+  val tertiary = MaterialTheme.colorScheme.tertiary
+  Surface(
+    color = lerp(MaterialTheme.colorScheme.surfaceContainer, tertiary, 0.16f),
+    shape = RoundedCornerShape(999.dp),
+    border = BorderStroke(1.dp, tertiary),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Outlined.AutoAwesome,
+        contentDescription = null,
+        tint = tertiary,
+        modifier = Modifier.size(12.dp),
+      )
+      Text(
+        text = stringResource(R.string.of_fp_ai_draft_badge),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = tertiary,
+      )
+    }
+  }
+}
+
+@Composable
+private fun LiquidityAiDraftPrefillWrapper(
+  isDraft: Boolean,
+  content: @Composable () -> Unit,
+) {
+  if (!isDraft) {
+    content()
+    return
+  }
+  val outlineColor = MaterialTheme.colorScheme.tertiary
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .drawBehind {
+        val strokePx = 1.5.dp.toPx()
+        val radiusPx = 10.dp.toPx()
+        drawRoundRect(
+          color = outlineColor,
+          style = Stroke(
+            width = strokePx,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+          ),
+          cornerRadius = CornerRadius(radiusPx, radiusPx),
+        )
+      }
+      .padding(8.dp),
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.AutoAwesome,
+          contentDescription = null,
+          tint = outlineColor,
+          modifier = Modifier.size(13.dp),
+        )
+        Text(
+          text = stringResource(R.string.of_fp_ai_draft_badge),
+          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+          color = outlineColor,
+        )
+      }
+      content()
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LiquidityAiDraftsBanner(
+  draftLevelCount: Int,
+  onAcceptAll: () -> Unit,
+  onReview: () -> Unit,
+  onDiscard: () -> Unit,
+) {
+  val tertiary = MaterialTheme.colorScheme.tertiary
+  val bg = lerp(MaterialTheme.colorScheme.surfaceContainer, tertiary, 0.12f)
+  Surface(
+    modifier = Modifier
+      .fillMaxWidth()
+      .drawBehind {
+        val strokePx = 1.5.dp.toPx()
+        val radiusPx = 10.dp.toPx()
+        drawRoundRect(
+          color = tertiary,
+          style = Stroke(
+            width = strokePx,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+          ),
+          cornerRadius = CornerRadius(radiusPx, radiusPx),
+        )
+      }
+      .testTag("of_liq_ai_draft_banner"),
+    color = bg,
+    shape = MaterialTheme.shapes.small,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.AutoAwesome,
+          contentDescription = null,
+          tint = tertiary,
+          modifier = Modifier.size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.of_fp_ai_draft_banner_title),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = if (draftLevelCount > 0) {
+              stringResource(R.string.of_liq_ai_draft_banner_counts, draftLevelCount)
+            } else {
+              stringResource(R.string.of_liq_ai_draft_banner_bookmap_only)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Button(
+          onClick = onAcceptAll,
+          modifier = Modifier
+            .defaultMinSize(minHeight = 40.dp)
+            .testTag("of_liq_ai_accept_all_button"),
+        ) {
+          Text(text = stringResource(R.string.of_fp_ai_draft_accept_all))
+        }
+        OutlinedButton(
+          onClick = onReview,
+          modifier = Modifier
+            .defaultMinSize(minHeight = 40.dp)
+            .testTag("of_liq_ai_review_button"),
+        ) {
+          Text(text = stringResource(R.string.of_fp_ai_draft_review))
+        }
+        TextButton(
+          onClick = onDiscard,
+          colors = ButtonDefaults.textButtonColors(
+            contentColor = MaterialTheme.colorScheme.error,
+          ),
+          modifier = Modifier
+            .defaultMinSize(minHeight = 40.dp)
+            .testTag("of_liq_ai_discard_button"),
+        ) {
+          Text(text = stringResource(R.string.of_fp_ai_draft_discard))
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LiquiditySnapshotDraftCard(
+  snapshotText: String,
+  onAppendClick: () -> Unit,
+  onDismissClick: () -> Unit,
+) {
+  val tertiary = MaterialTheme.colorScheme.tertiary
+  val bg = lerp(MaterialTheme.colorScheme.surfaceContainer, tertiary, 0.10f)
+  Surface(
+    modifier = Modifier
+      .fillMaxWidth()
+      .drawBehind {
+        val strokePx = 1.5.dp.toPx()
+        val radiusPx = 10.dp.toPx()
+        drawRoundRect(
+          color = tertiary,
+          style = Stroke(
+            width = strokePx,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+          ),
+          cornerRadius = CornerRadius(radiusPx, radiusPx),
+        )
+      }
+      .testTag("of_liq_snapshot_draft_card"),
+    color = bg,
+    shape = MaterialTheme.shapes.small,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.AutoAwesome,
+          contentDescription = null,
+          tint = tertiary,
+          modifier = Modifier.size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.of_liq_ai_snapshot_title),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = stringResource(R.string.of_liq_ai_snapshot_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      ) {
+        Text(
+          text = snapshotText,
+          style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.padding(10.dp),
+        )
+      }
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Button(
+          onClick = onAppendClick,
+          modifier = Modifier
+            .defaultMinSize(minHeight = 40.dp)
+            .testTag("of_liq_append_snapshot_button"),
+        ) {
+          Text(text = stringResource(R.string.of_liq_ai_append_snapshot))
+        }
+        TextButton(
+          onClick = onDismissClick,
+          modifier = Modifier
+            .defaultMinSize(minHeight = 40.dp)
+            .testTag("of_liq_dismiss_snapshot_button"),
+        ) {
+          Text(text = stringResource(R.string.of_liq_ai_dismiss_snapshot))
+        }
+      }
+    }
   }
 }
 
@@ -544,10 +1017,10 @@ private fun NearestLevelRow(
         Text(
           text = detail,
           style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-          color = if (nearest.level.side == LiquiditySide.BUY_SIDE) {
-            tradeColors.loss
-          } else {
-            tradeColors.profit
+          color = when (nearest.level.side) {
+            LiquiditySide.BUY_SIDE -> tradeColors.loss
+            LiquiditySide.SELL_SIDE -> tradeColors.profit
+            null -> MaterialTheme.colorScheme.secondary
           },
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -649,7 +1122,8 @@ private data class LadderPlottedLevel(
   val minPrice: Double,
   val maxPrice: Double,
   val isRange: Boolean,
-  val side: LiquiditySide,
+  val side: LiquiditySide?,
+  val isDraft: Boolean,
   val labelText: String,
 )
 
@@ -674,6 +1148,7 @@ private fun LiquidityLadderCanvas(
   val axisColor = MaterialTheme.colorScheme.outlineVariant
   val tickTextColor = MaterialTheme.colorScheme.onSurfaceVariant
   val entryColor = MaterialTheme.colorScheme.primary
+  val otherSideColor = MaterialTheme.colorScheme.secondary
   val entryLabel = stringResource(R.string.of_liq_ladder_entry)
   val slLabel = stringResource(R.string.of_liq_ladder_stop_loss)
   val tpLabel = stringResource(R.string.of_liq_ladder_take_profit)
@@ -686,14 +1161,16 @@ private fun LiquidityLadderCanvas(
     val bounds = level.normalizedBounds() ?: return@mapNotNull null
     val typeShort = level.levelType?.let { stringResource(it.labelRes) }
     val priceStr = formatLiquidityPriceRange(level)
-    val label = if (typeShort != null) "$typeShort · $priceStr" else priceStr
+    val baseLabel = if (typeShort != null) "$typeShort · $priceStr" else priceStr
+    val isDraft = item.source == TradeFlowSource.AI_DRAFT
     LadderPlottedLevel(
       itemId = item.id,
       minPrice = bounds.first.toDouble(),
       maxPrice = bounds.second.toDouble(),
       isRange = level.hasRange(),
       side = level.side,
-      labelText = label,
+      isDraft = isDraft,
+      labelText = if (isDraft) "✦ $baseLabel" else baseLabel,
     )
   }
 
@@ -747,14 +1224,17 @@ private fun LiquidityLadderCanvas(
         }
 
         val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+        val draftDashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
         val levelStrokePx = 2.dp.toPx()
         val refStrokePx = 1.75.dp.toPx()
         val axisStrokePx = 1.dp.toPx()
+        val starRadiusPx = 4.dp.toPx()
 
         val buyBandColor = lerp(surfaceColor, tradeColors.loss, 0.20f)
         val sellBandColor = lerp(surfaceColor, tradeColors.profit, 0.20f)
+        val otherBandColor = lerp(surfaceColor, otherSideColor, 0.20f)
 
-        // Pre-measure axis min/mid/max tick labels
+        // Pre-measure axis min/max tick labels
         val maxTickText = TradeCalculator.formatAmount(BigDecimal.valueOf(domainMax))
         val minTickText = TradeCalculator.formatAmount(BigDecimal.valueOf(domainMin))
         val maxTickLayout: TextLayoutResult = textMeasurer.measure(
@@ -775,12 +1255,21 @@ private fun LiquidityLadderCanvas(
           val topY: Float,
           val bottomY: Float,
           val isRange: Boolean,
+          val isDraft: Boolean,
           val layout: TextLayoutResult,
         )
 
         val cachedLevels = plottedLevels.map { lvl ->
-          val sideColor = if (lvl.side == LiquiditySide.BUY_SIDE) tradeColors.loss else tradeColors.profit
-          val bandColor = if (lvl.side == LiquiditySide.BUY_SIDE) buyBandColor else sellBandColor
+          val sideColor = when (lvl.side) {
+            LiquiditySide.BUY_SIDE -> tradeColors.loss
+            LiquiditySide.SELL_SIDE -> tradeColors.profit
+            null -> otherSideColor
+          }
+          val bandColor = when (lvl.side) {
+            LiquiditySide.BUY_SIDE -> buyBandColor
+            LiquiditySide.SELL_SIDE -> sellBandColor
+            null -> otherBandColor
+          }
           val y1 = yFor(lvl.maxPrice)
           val y2 = yFor(lvl.minPrice)
           val topY = minOf(y1, y2)
@@ -798,6 +1287,7 @@ private fun LiquidityLadderCanvas(
             topY = topY,
             bottomY = bottomY,
             isRange = lvl.isRange,
+            isDraft = lvl.isDraft,
             layout = measured,
           )
         }
@@ -863,6 +1353,7 @@ private fun LiquidityLadderCanvas(
         }
 
         val textPadEnd = 4.dp.toPx()
+        val sparklePath = Path()
 
         onDrawBehind {
           // Vertical price scale divider
@@ -884,9 +1375,10 @@ private fun LiquidityLadderCanvas(
 
           // Liquidity bands and level lines
           for (lvl in cachedLevels) {
+            val lineEffect = if (lvl.isDraft) draftDashEffect else null
             if (lvl.isRange && (lvl.bottomY - lvl.topY) >= 2f) {
               drawRect(
-                color = lvl.bandColor,
+                color = if (lvl.isDraft) lvl.bandColor.copy(alpha = 0.65f) else lvl.bandColor,
                 topLeft = Offset(plotLeft, lvl.topY),
                 size = Size(plotWidth, lvl.bottomY - lvl.topY),
               )
@@ -895,12 +1387,14 @@ private fun LiquidityLadderCanvas(
                 start = Offset(plotLeft, lvl.topY),
                 end = Offset(plotRight, lvl.topY),
                 strokeWidth = axisStrokePx,
+                pathEffect = lineEffect,
               )
               drawLine(
                 color = lvl.sideColor,
                 start = Offset(plotLeft, lvl.bottomY),
                 end = Offset(plotRight, lvl.bottomY),
                 strokeWidth = axisStrokePx,
+                pathEffect = lineEffect,
               )
             } else {
               drawLine(
@@ -908,7 +1402,24 @@ private fun LiquidityLadderCanvas(
                 start = Offset(plotLeft, lvl.topY),
                 end = Offset(plotRight, lvl.topY),
                 strokeWidth = levelStrokePx,
+                pathEffect = lineEffect,
               )
+            }
+            if (lvl.isDraft) {
+              val cx = plotRight - starRadiusPx - 2f
+              val cy = (lvl.topY + lvl.bottomY) / 2f
+              val inner = starRadiusPx * 0.35f
+              sparklePath.reset()
+              sparklePath.moveTo(cx, cy - starRadiusPx)
+              sparklePath.lineTo(cx + inner, cy - inner)
+              sparklePath.lineTo(cx + starRadiusPx, cy)
+              sparklePath.lineTo(cx + inner, cy + inner)
+              sparklePath.lineTo(cx, cy + starRadiusPx)
+              sparklePath.lineTo(cx - inner, cy + inner)
+              sparklePath.lineTo(cx - starRadiusPx, cy)
+              sparklePath.lineTo(cx - inner, cy - inner)
+              sparklePath.close()
+              drawPath(path = sparklePath, color = lvl.sideColor)
             }
             val labelX = (plotLeft + 6f).coerceAtMost(plotRight - lvl.layout.size.width - textPadEnd)
             val labelY = (((lvl.topY + lvl.bottomY) / 2f) - lvl.layout.size.height - 2f)
@@ -944,7 +1455,7 @@ private fun LiquidityLadderCanvas(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LiquiditySideGroupCard(
-  side: LiquiditySide,
+  side: LiquiditySide?,
   title: String,
   accentColor: Color,
   headerContainerColor: Color,
@@ -956,7 +1467,10 @@ private fun LiquiditySideGroupCard(
   onRowClick: (String) -> Unit,
   testTag: String,
 ) {
-  val presets = remember(side) { LiquidityLevelType.commonPresetsFor(side) }
+  val presets = remember(side) {
+    if (side != null) LiquidityLevelType.commonPresetsFor(side) else emptyList()
+  }
+  val sideTag = side?.name?.lowercase() ?: "other"
 
   Surface(
     modifier = Modifier
@@ -1007,7 +1521,7 @@ private fun LiquiditySideGroupCard(
           contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
           modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
-            .testTag("of_liq_add_${side.name.lowercase()}"),
+            .testTag("of_liq_add_$sideTag"),
         ) {
           Icon(
             imageVector = Icons.Outlined.Add,
@@ -1025,24 +1539,25 @@ private fun LiquiditySideGroupCard(
           .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        // Quick chips for common level types
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          presets.forEach { preset ->
-            FilterChip(
-              selected = false,
-              enabled = totalCount < MAX_LIQUIDITY_LEVELS_PER_TRADE,
-              onClick = { onPresetClick(preset) },
-              label = {
-                Text(
-                  text = "+ ${stringResource(preset.labelRes)}",
-                  style = MaterialTheme.typography.labelMedium,
-                )
-              },
-              modifier = Modifier.testTag("of_liq_preset_${side.name.lowercase()}_${preset.name.lowercase()}"),
-            )
+        if (presets.isNotEmpty()) {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            presets.forEach { preset ->
+              FilterChip(
+                selected = false,
+                enabled = totalCount < MAX_LIQUIDITY_LEVELS_PER_TRADE,
+                onClick = { onPresetClick(preset) },
+                label = {
+                  Text(
+                    text = "+ ${stringResource(preset.labelRes)}",
+                    style = MaterialTheme.typography.labelMedium,
+                  )
+                },
+                modifier = Modifier.testTag("of_liq_preset_${sideTag}_${preset.name.lowercase()}"),
+              )
+            }
           }
         }
 
@@ -1079,6 +1594,8 @@ private fun LiquidityLevelRowCard(
   chartTimezone: String,
   onClick: () -> Unit,
 ) {
+  val isDraft = item.source == TradeFlowSource.AI_DRAFT
+  val tertiary = MaterialTheme.colorScheme.tertiary
   val priceText = formatLiquidityPriceRange(level)
   val typeLabel = level.levelType?.let { stringResource(it.labelRes) }
   val sizeText = level.size?.let { s ->
@@ -1087,16 +1604,40 @@ private fun LiquidityLevelRowCard(
     if (unitLabel != null) "$formatted $unitLabel" else formatted
   }
 
+  val containerColor = if (isDraft) {
+    lerp(MaterialTheme.colorScheme.surfaceContainer, tertiary, 0.08f)
+  } else {
+    MaterialTheme.colorScheme.surfaceContainer
+  }
+
   Surface(
     modifier = Modifier
       .fillMaxWidth()
       .defaultMinSize(minHeight = 48.dp)
       .clip(MaterialTheme.shapes.small)
+      .then(
+        if (isDraft) {
+          Modifier.drawBehind {
+            val strokePx = 1.5.dp.toPx()
+            val radiusPx = 8.dp.toPx()
+            drawRoundRect(
+              color = tertiary,
+              style = Stroke(
+                width = strokePx,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+              ),
+              cornerRadius = CornerRadius(radiusPx, radiusPx),
+            )
+          }
+        } else {
+          Modifier
+        },
+      )
       .clickable(onClick = onClick)
       .testTag("of_liq_level_row_${item.id}"),
-    color = MaterialTheme.colorScheme.surfaceContainer,
+    color = containerColor,
     shape = MaterialTheme.shapes.small,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    border = if (isDraft) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Column(
       modifier = Modifier
@@ -1109,14 +1650,23 @@ private fun LiquidityLevelRowCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text(
-          text = typeLabel ?: priceText,
-          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-          color = accentColor,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
+        Row(
           modifier = Modifier.weight(1f),
-        )
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = typeLabel ?: priceText,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = accentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          if (isDraft) {
+            AiDraftBadgeChip()
+          }
+        }
         Spacer(modifier = Modifier.width(8.dp))
         Text(
           text = priceText,
@@ -1183,11 +1733,277 @@ private fun LevelTagChip(text: String) {
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReviewLiquidityDraftsSheet(
+  draftLevels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+  confirmedLevelsCount: Int,
+  referencePrice: BigDecimal?,
+  aiDraftOrderFlowKeys: Set<String>,
+  customFields: List<ObservationFieldDef>,
+  valuesByKey: Map<String, OrderFlowInputValue>,
+  warnings: List<String>,
+  onDismiss: () -> Unit,
+  onEditLevel: (String) -> Unit,
+  onAcceptSelected: (selectedLevelIds: Set<String>, acceptBookmapPrefills: Boolean) -> Unit,
+  onDiscardDrafts: () -> Unit,
+) {
+  val tradeColors = LocalTradeColors.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val remainingSlots = (MAX_LIQUIDITY_LEVELS_PER_TRADE - confirmedLevelsCount).coerceAtLeast(0)
+  val defaultLimit = minOf(DEFAULT_REVIEW_LIQUIDITY_SELECT_LIMIT, remainingSlots)
+
+  val (sortedDrafts, defaultSelectedIds) = remember(draftLevels, referencePrice, defaultLimit) {
+    LiquidityAutofillMapper.sortDraftsAndSelectNearest(
+      draftLevels = draftLevels,
+      referencePrice = referencePrice,
+      limit = defaultLimit,
+    )
+  }
+  val draftKeys = remember(sortedDrafts) { sortedDrafts.map { it.first.id } }
+  var selectedIds by remember(draftKeys, defaultSelectedIds) { mutableStateOf(defaultSelectedIds) }
+  var acceptBookmapPrefills by remember(aiDraftOrderFlowKeys) {
+    mutableStateOf(aiDraftOrderFlowKeys.isNotEmpty())
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .imePadding()
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 20.dp, vertical = 8.dp)
+        .testTag("of_liq_review_drafts_sheet"),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Text(
+        text = stringResource(R.string.of_liq_ai_review_title),
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = stringResource(R.string.of_liq_ai_review_subtitle),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      sortedDrafts.forEach { (item, level) ->
+        val checked = item.id in selectedIds
+        val sideColor = when (level.side) {
+          LiquiditySide.BUY_SIDE -> tradeColors.loss
+          LiquiditySide.SELL_SIDE -> tradeColors.profit
+          null -> MaterialTheme.colorScheme.secondary
+        }
+        val sideLabel = level.side?.let { stringResource(it.labelRes) }
+          ?: stringResource(R.string.of_liq_side_unspecified)
+        val typeLabel = level.levelType?.let { stringResource(it.labelRes) }
+        val priceText = formatLiquidityPriceRange(level)
+        val sizeText = level.size?.let { s ->
+          val formatted = OrderFlowNumberParser.formatCompact(s)
+          val unitLabel = level.sizeUnit?.let { stringResource(it.labelRes) }
+          if (unitLabel != null) "$formatted $unitLabel" else formatted
+        }
+        val distanceText = LiquidityAutofillMapper.distanceTo(level, referencePrice)?.let { d ->
+          "Δ ${TradeCalculator.formatAmount(d)}"
+        }
+
+        Surface(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable { onEditLevel(item.id) }
+            .testTag("of_liq_review_row_${item.id}"),
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.small,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Checkbox(
+              checked = checked,
+              onCheckedChange = { isChecked ->
+                selectedIds = if (isChecked) selectedIds + item.id else selectedIds - item.id
+              },
+              modifier = Modifier.testTag("of_liq_review_check_${item.id}"),
+            )
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Row(
+                  modifier = Modifier.weight(1f),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Text(
+                    text = sideLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = sideColor,
+                  )
+                  if (typeLabel != null) {
+                    Text(
+                      text = "· $typeLabel",
+                      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                      color = MaterialTheme.colorScheme.onSurface,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+                Text(
+                  text = priceText,
+                  style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                  ),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+              val detailParts = listOfNotNull(
+                sizeText,
+                distanceText,
+                level.notes?.trim()?.takeIf { it.isNotEmpty() },
+              )
+              if (detailParts.isNotEmpty()) {
+                Text(
+                  text = detailParts.joinToString(" · "),
+                  style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      if (aiDraftOrderFlowKeys.isNotEmpty()) {
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.small,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Checkbox(
+              checked = acceptBookmapPrefills,
+              onCheckedChange = { acceptBookmapPrefills = it },
+              modifier = Modifier.testTag("of_liq_review_bookmap_check"),
+            )
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+              Text(
+                text = stringResource(R.string.of_liq_ai_review_bookmap_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              aiDraftOrderFlowKeys.forEach { key ->
+                val valText = valuesByKey[key]?.textValue.orEmpty()
+                if (valText.isNotBlank()) {
+                  val label = customFields.firstOrNull { it.key == key }?.label ?: key
+                  Text(
+                    text = "$label: $valText",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (warnings.isNotEmpty()) {
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          shape = MaterialTheme.shapes.small,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.of_fp_ai_review_warnings_title),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            warnings.forEach { warn ->
+              Text(
+                text = "• $warn",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      }
+
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = 4.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        TextButton(
+          onClick = onDiscardDrafts,
+          colors = ButtonDefaults.textButtonColors(
+            contentColor = MaterialTheme.colorScheme.error,
+          ),
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        ) {
+          Text(text = stringResource(R.string.of_fp_ai_draft_discard))
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        TextButton(
+          onClick = onDismiss,
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        ) {
+          Text(text = stringResource(R.string.action_cancel))
+        }
+        Button(
+          onClick = { onAcceptSelected(selectedIds, acceptBookmapPrefills) },
+          enabled = selectedIds.isNotEmpty() || (aiDraftOrderFlowKeys.isNotEmpty() && acceptBookmapPrefills),
+          modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("of_liq_review_accept_button"),
+        ) {
+          val acceptCount = selectedIds.size + if (acceptBookmapPrefills && aiDraftOrderFlowKeys.isNotEmpty()) 1 else 0
+          Text(text = stringResource(R.string.of_fp_ai_review_accept_selected, acceptCount))
+        }
+      }
+    }
+  }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AddEditLiquidityLevelDialog(
   editingItemId: String?,
   initialLevel: LiquidityLevelData,
+  isEditingAiDraft: Boolean,
   chartTimezone: String,
   tradeDateMillis: Long,
   entryTimeMillis: Long?,
@@ -1197,7 +2013,7 @@ private fun AddEditLiquidityLevelDialog(
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-  var side by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.side) }
+  var sideName by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.side?.name) }
   var levelType by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.levelType) }
   var priceFromText by rememberSaveable(editingItemId) {
     mutableStateOf(OrderFlowNumberParser.formatRawEditable(initialLevel.priceFrom))
@@ -1219,6 +2035,7 @@ private fun AddEditLiquidityLevelDialog(
   var showMissingRequiredError by rememberSaveable { mutableStateOf(false) }
   var showTimePicker by rememberSaveable { mutableStateOf(false) }
 
+  val side = LiquiditySide.fromWireOrNull(sideName)
   val priceFromParse = remember(priceFromText) { OrderFlowNumberParser.parse(priceFromText) }
   val priceToParse = remember(priceToText) { OrderFlowNumberParser.parse(priceToText) }
   val sizeParse = remember(sizeText) { OrderFlowNumberParser.parse(sizeText) }
@@ -1265,7 +2082,40 @@ private fun AddEditLiquidityLevelDialog(
         }
       }
 
-      // Side selector
+      if (isEditingAiDraft) {
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          color = MaterialTheme.colorScheme.tertiaryContainer,
+          shape = MaterialTheme.shapes.small,
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.AutoAwesome,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onTertiaryContainer,
+              modifier = Modifier.size(16.dp),
+            )
+            Text(
+              text = stringResource(R.string.of_liq_ai_edited_becomes_user),
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+          }
+        }
+      }
+
+      // Side selector (Buy-side / Sell-side / Other)
+      val sideOptions = remember {
+        listOf<Pair<LiquiditySide?, Int>>(
+          LiquiditySide.BUY_SIDE to LiquiditySide.BUY_SIDE.labelRes,
+          LiquiditySide.SELL_SIDE to LiquiditySide.SELL_SIDE.labelRes,
+          null to R.string.of_liq_side_unspecified,
+        )
+      }
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
           text = stringResource(R.string.of_liq_side_label),
@@ -1277,23 +2127,24 @@ private fun AddEditLiquidityLevelDialog(
             .fillMaxWidth()
             .testTag("of_liq_side_selector"),
         ) {
-          LiquiditySide.entries.forEachIndexed { index, option ->
+          sideOptions.forEachIndexed { index, (option, labelRes) ->
+            val tagSuffix = option?.name?.lowercase() ?: "other"
             SegmentedButton(
               selected = side == option,
-              onClick = { side = option },
+              onClick = { sideName = option?.name },
               shape = SegmentedButtonDefaults.itemShape(
                 index = index,
-                count = LiquiditySide.entries.size,
+                count = sideOptions.size,
               ),
               label = {
                 Text(
-                  text = stringResource(option.labelRes),
+                  text = stringResource(labelRes),
                   maxLines = 1,
                   softWrap = false,
                   overflow = TextOverflow.Ellipsis,
                 )
               },
-              modifier = Modifier.testTag("of_liq_side_${option.name.lowercase()}"),
+              modifier = Modifier.testTag("of_liq_side_$tagSuffix"),
             )
           }
         }
@@ -1583,6 +2434,9 @@ private fun AddEditLiquidityLevelDialog(
               status = status,
               timeMillis = timeMillis,
               role = role,
+              wallSide = initialLevel.wallSide,
+              liqSide = initialLevel.liqSide,
+              origin = initialLevel.origin,
               notes = notes.trim().ifEmpty { null },
             )
             onSave(level)

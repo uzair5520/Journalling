@@ -48,6 +48,11 @@ class TradeRepository(
       entities.map { it.toDomain() }
     }
 
+  val activeClosedTradeObservations: Flow<List<TradeObservation>> =
+    tradeObservationDao.observeActiveClosedTradeObservations().map { entities ->
+      entities.map { it.toDomain() }
+    }
+
   val activePhotoCountsByTrade: Flow<Map<String, Int>> =
     tradePhotoDao.observeActivePhotoCountsByTrade().map { rows ->
       rows.associate { it.tradeId to it.photoCount }
