@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -93,6 +95,12 @@ import com.example.model.LiquidityLevelType
 import com.example.model.LiquidityRole
 import com.example.model.LiquiditySide
 import com.example.model.LiquiditySizeUnit
+import com.example.model.LiquiditySnapshotData
+import com.example.model.LiquiditySnapshotDraft
+import com.example.model.LiquiditySnapshotHelpers
+import com.example.model.LiquiditySnapshotSummaryPair
+import com.example.model.LiquiditySnapshotTileAccent
+import com.example.model.LiquiditySnapshotValueSign
 import com.example.model.LiquidityStatus
 import com.example.model.LiquiditySummary
 import com.example.model.MAX_LIQUIDITY_LEVELS_PER_TRADE
@@ -121,6 +129,7 @@ fun LiquiditySection(
   customFields: List<ObservationFieldDef>,
   valuesByKey: Map<String, OrderFlowInputValue>,
   levels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+  savedSnapshots: List<Pair<TradeFlowItem, LiquiditySnapshotData>> = emptyList(),
   summary: LiquiditySummary,
   entryPrice: BigDecimal?,
   stopLoss: BigDecimal?,
@@ -131,7 +140,7 @@ fun LiquiditySection(
   isReadingChart: Boolean = false,
   autofillError: FootprintAutofillErrorKind? = null,
   aiDraftOrderFlowKeys: Set<String> = emptySet(),
-  liquiditySnapshotDraft: String? = null,
+  liquiditySnapshotDrafts: List<LiquiditySnapshotDraft> = emptyList(),
   aiAutofillWarnings: List<String> = emptyList(),
   liquidityReferenceLastPrice: BigDecimal? = null,
   formResetKey: Any,
@@ -148,8 +157,10 @@ fun LiquiditySection(
   onAcceptAllDrafts: () -> Unit = {},
   onAcceptSelectedDrafts: (Set<String>, Boolean) -> Unit = { _, _ -> },
   onDiscardDrafts: () -> Unit = {},
-  onAppendSnapshot: () -> Unit = {},
-  onDismissSnapshot: () -> Unit = {},
+  onAcceptSnapshot: (String) -> Unit = {},
+  onAppendSnapshot: (String) -> Unit = {},
+  onDismissSnapshot: (String) -> Unit = {},
+  onDeleteSavedSnapshot: (String) -> Unit = {},
 ) {
   val tradeColors = LocalTradeColors.current
   val flushRegistry = LocalTextFlushRegistry.current
@@ -370,16 +381,36 @@ fun LiquiditySection(
     )
   }
 
-  // 5. Chart snapshot draft for Notes (never overwrites user text)
-  if (!liquiditySnapshotDraft.isNullOrBlank()) {
-    LiquiditySnapshotDraftCard(
-      snapshotText = liquiditySnapshotDraft,
-      onAppendClick = {
+  // 5. Visual Liquidity snapshot cards (saved snapshots + AI draft snapshots)
+  savedSnapshots.forEach { (item, snapshot) ->
+    LiquiditySnapshotCard(
+      snapshot = snapshot,
+      isDraft = false,
+      cardTestTag = "of_liq_snapshot_saved_card_${item.id}",
+      onDeleteClick = { onDeleteSavedSnapshot(item.id) },
+      deleteButtonTestTag = "of_liq_delete_snapshot_${item.id}",
+    )
+  }
+
+  liquiditySnapshotDrafts.forEach { draft ->
+    LiquiditySnapshotCard(
+      snapshot = draft.snapshot,
+      isDraft = true,
+      cardTestTag = "of_liq_snapshot_draft_card_${draft.id}",
+      onAcceptClick = {
         focusManager.clearFocus()
         flushRegistry?.flushAll()
-        onAppendSnapshot()
+        onAcceptSnapshot(draft.id)
       },
-      onDismissClick = onDismissSnapshot,
+      onAppendToNotesClick = {
+        focusManager.clearFocus()
+        flushRegistry?.flushAll()
+        onAppendSnapshot(draft.id)
+      },
+      onDismissClick = { onDismissSnapshot(draft.id) },
+      acceptButtonTestTag = "of_liq_accept_snapshot_${draft.id}",
+      appendButtonTestTag = "of_liq_append_snapshot_${draft.id}",
+      dismissButtonTestTag = "of_liq_dismiss_snapshot_${draft.id}",
     )
   }
 
@@ -822,15 +853,27 @@ private fun LiquidityAiDraftsBanner(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LiquiditySnapshotDraftCard(
-  snapshotText: String,
-  onAppendClick: () -> Unit,
-  onDismissClick: () -> Unit,
+private fun LiquiditySnapshotCard(
+  snapshot: LiquiditySnapshotData,
+  isDraft: Boolean,
+  cardTestTag: String,
+  onAcceptClick: () -> Unit = {},
+  onAppendToNotesClick: () -> Unit = {},
+  onDismissClick: () -> Unit = {},
+  onDeleteClick: () -> Unit = {},
+  acceptButtonTestTag: String = "of_liq_accept_snapshot_button",
+  appendButtonTestTag: String = "of_liq_append_snapshot_button",
+  dismissButtonTestTag: String = "of_liq_dismiss_snapshot_button",
+  deleteButtonTestTag: String = "of_liq_delete_snapshot_button",
 ) {
   val tertiary = MaterialTheme.colorScheme.tertiary
-  val bg = lerp(MaterialTheme.colorScheme.surfaceContainer, tertiary, 0.10f)
-  Surface(
-    modifier = Modifier
+  val cardBackground = if (isDraft) {
+    lerp(MaterialTheme.colorScheme.surfaceContainer, tertiary, 0.10f)
+  } else {
+    MaterialTheme.colorScheme.surfaceContainerLow
+  }
+  val cardModifier = if (isDraft) {
+    Modifier
       .fillMaxWidth()
       .drawBehind {
         val strokePx = 1.5.dp.toPx()
@@ -844,71 +887,309 @@ private fun LiquiditySnapshotDraftCard(
           cornerRadius = CornerRadius(radiusPx, radiusPx),
         )
       }
-      .testTag("of_liq_snapshot_draft_card"),
-    color = bg,
+  } else {
+    Modifier.fillMaxWidth()
+  }
+
+  val chartTypeLabel = remember(snapshot.chartType) {
+    LiquiditySnapshotHelpers.formatChartTypeLabel(snapshot.chartType)
+  }
+  val tileRows = remember(snapshot.summary) {
+    snapshot.summary.chunked(2)
+  }
+
+  Surface(
+    modifier = cardModifier.testTag(cardTestTag),
+    color = cardBackground,
     shape = MaterialTheme.shapes.small,
+    border = if (isDraft) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
         .padding(12.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+      // Header top row: title (+ sparkle for draft, delete button for saved) & chart_type badge
       Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Icon(
-          imageVector = Icons.Outlined.AutoAwesome,
-          contentDescription = null,
-          tint = tertiary,
-          modifier = Modifier.size(18.dp),
-        )
+        if (isDraft) {
+          Icon(
+            imageVector = Icons.Outlined.AutoAwesome,
+            contentDescription = null,
+            tint = tertiary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
         Column(modifier = Modifier.weight(1f)) {
           Text(
             text = stringResource(R.string.of_liq_ai_snapshot_title),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
           )
-          Text(
-            text = stringResource(R.string.of_liq_ai_snapshot_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          if (isDraft) {
+            Text(
+              text = stringResource(R.string.of_liq_ai_snapshot_hint),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+        if (chartTypeLabel != null) {
+          Surface(
+            color = if (isDraft) {
+              MaterialTheme.colorScheme.tertiaryContainer
+            } else {
+              MaterialTheme.colorScheme.secondaryContainer
+            },
+            shape = RoundedCornerShape(999.dp),
+          ) {
+            Text(
+              text = chartTypeLabel,
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = if (isDraft) {
+                MaterialTheme.colorScheme.onTertiaryContainer
+              } else {
+                MaterialTheme.colorScheme.onSecondaryContainer
+              },
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+          }
+        }
+        if (!isDraft) {
+          IconButton(
+            onClick = onDeleteClick,
+            modifier = Modifier.testTag(deleteButtonTestTag),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.DeleteOutline,
+              contentDescription = stringResource(R.string.of_liq_snapshot_delete_cd),
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+      }
+
+      // Header metadata: symbol, venue, timeframe / window, last price
+      val chart = snapshot.chart
+      if (chart != null && chart.hasAnyData()) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          chart.symbol?.trim()?.takeIf { it.isNotEmpty() }?.let { symbol ->
+            SnapshotMetaPill(
+              text = symbol,
+              emphasize = true,
+            )
+          }
+          chart.venue?.trim()?.takeIf { it.isNotEmpty() }?.let { venue ->
+            SnapshotMetaPill(text = venue)
+          }
+          chart.timeframeOrWindow?.trim()?.takeIf { it.isNotEmpty() }?.let { window ->
+            SnapshotMetaPill(text = window)
+          }
+          chart.lastPrice?.trim()?.takeIf { it.isNotEmpty() }?.let { lastPrice ->
+            SnapshotMetaPill(
+              text = stringResource(R.string.of_liq_snapshot_last_price, lastPrice),
+              tabular = true,
+            )
+          }
+        }
+      }
+
+      // 2-column summary tile grid
+      if (tileRows.isNotEmpty()) {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          tileRows.forEach { rowPairs ->
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              rowPairs.forEach { pair ->
+                LiquiditySnapshotTile(
+                  pair = pair,
+                  modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                )
+              }
+              if (rowPairs.size == 1) {
+                Spacer(modifier = Modifier.weight(1f))
+              }
+            }
+          }
+        }
+      }
+
+      // Draft action buttons
+      if (isDraft) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Button(
+            onClick = onAcceptClick,
+            modifier = Modifier.testTag(acceptButtonTestTag),
+          ) {
+            Text(text = stringResource(R.string.of_liq_ai_accept_snapshot))
+          }
+          OutlinedButton(
+            onClick = onAppendToNotesClick,
+            modifier = Modifier.testTag(appendButtonTestTag),
+          ) {
+            Text(text = stringResource(R.string.of_liq_ai_append_snapshot))
+          }
+          TextButton(
+            onClick = onDismissClick,
+            modifier = Modifier.testTag(dismissButtonTestTag),
+          ) {
+            Text(text = stringResource(R.string.of_liq_ai_dismiss_snapshot))
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SnapshotMetaPill(
+  text: String,
+  emphasize: Boolean = false,
+  tabular: Boolean = false,
+) {
+  Surface(
+    color = if (emphasize) {
+      MaterialTheme.colorScheme.primaryContainer
+    } else {
+      MaterialTheme.colorScheme.surfaceContainerHighest
+    },
+    shape = RoundedCornerShape(6.dp),
+  ) {
+    Text(
+      text = text,
+      style = MaterialTheme.typography.labelMedium.copy(
+        fontWeight = if (emphasize) FontWeight.Bold else FontWeight.Medium,
+        fontFeatureSettings = if (tabular) "tnum" else null,
+      ),
+      color = if (emphasize) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+      } else {
+        MaterialTheme.colorScheme.onSurface
+      },
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+  }
+}
+
+@Composable
+private fun LiquiditySnapshotTile(
+  pair: LiquiditySnapshotSummaryPair,
+  modifier: Modifier = Modifier,
+) {
+  val tradeColors = LocalTradeColors.current
+  val accent = remember(pair.label) { LiquiditySnapshotHelpers.detectTileAccent(pair.label) }
+  val valueSign = remember(pair.value) { LiquiditySnapshotHelpers.detectValueSign(pair.value) }
+  val ratioSplit = remember(pair.value, pair.label) {
+    LiquiditySnapshotHelpers.parseRatioSplit(pair.value, pair.label)
+  }
+
+  val tileBg = when (accent) {
+    LiquiditySnapshotTileAccent.BID_GREEN -> lerp(
+      MaterialTheme.colorScheme.surfaceContainerLowest,
+      tradeColors.profit,
+      0.08f,
+    )
+    LiquiditySnapshotTileAccent.ASK_RED -> lerp(
+      MaterialTheme.colorScheme.surfaceContainerLowest,
+      tradeColors.loss,
+      0.08f,
+    )
+    LiquiditySnapshotTileAccent.NONE -> MaterialTheme.colorScheme.surfaceContainerLowest
+  }
+  val tileBorderColor = when (accent) {
+    LiquiditySnapshotTileAccent.BID_GREEN -> lerp(
+      MaterialTheme.colorScheme.outlineVariant,
+      tradeColors.profit,
+      0.55f,
+    )
+    LiquiditySnapshotTileAccent.ASK_RED -> lerp(
+      MaterialTheme.colorScheme.outlineVariant,
+      tradeColors.loss,
+      0.55f,
+    )
+    LiquiditySnapshotTileAccent.NONE -> MaterialTheme.colorScheme.outlineVariant
+  }
+  val labelColor = when (accent) {
+    LiquiditySnapshotTileAccent.BID_GREEN -> tradeColors.profit
+    LiquiditySnapshotTileAccent.ASK_RED -> tradeColors.loss
+    LiquiditySnapshotTileAccent.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
+  }
+  val valueColor = when (valueSign) {
+    LiquiditySnapshotValueSign.POSITIVE -> tradeColors.profit
+    LiquiditySnapshotValueSign.NEGATIVE -> tradeColors.loss
+    LiquiditySnapshotValueSign.NEUTRAL -> MaterialTheme.colorScheme.onSurface
+  }
+
+  Surface(
+    modifier = modifier,
+    color = tileBg,
+    shape = MaterialTheme.shapes.small,
+    border = BorderStroke(1.dp, tileBorderColor),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 10.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Text(
+        text = pair.label,
+        style = MaterialTheme.typography.labelSmall.copy(
+          fontWeight = if (accent != LiquiditySnapshotTileAccent.NONE) FontWeight.SemiBold else FontWeight.Medium,
+        ),
+        color = labelColor,
+      )
+      Text(
+        text = pair.value,
+        style = MaterialTheme.typography.titleSmall.copy(
+          fontWeight = FontWeight.Bold,
+          fontFeatureSettings = "tnum",
+        ),
+        color = valueColor,
+        softWrap = true,
+      )
+      if (ratioSplit != null) {
+        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(RoundedCornerShape(999.dp)),
+          horizontalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .weight(ratioSplit.firstFraction.coerceAtLeast(0.02f))
+              .fillMaxHeight()
+              .background(tradeColors.profit),
           )
-        }
-      }
-      Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-      ) {
-        Text(
-          text = snapshotText,
-          style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-          color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.padding(10.dp),
-        )
-      }
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        Button(
-          onClick = onAppendClick,
-          modifier = Modifier
-            .defaultMinSize(minHeight = 40.dp)
-            .testTag("of_liq_append_snapshot_button"),
-        ) {
-          Text(text = stringResource(R.string.of_liq_ai_append_snapshot))
-        }
-        TextButton(
-          onClick = onDismissClick,
-          modifier = Modifier
-            .defaultMinSize(minHeight = 40.dp)
-            .testTag("of_liq_dismiss_snapshot_button"),
-        ) {
-          Text(text = stringResource(R.string.of_liq_ai_dismiss_snapshot))
+          Box(
+            modifier = Modifier
+              .weight(ratioSplit.secondFraction.coerceAtLeast(0.02f))
+              .fillMaxHeight()
+              .background(tradeColors.loss),
+          )
         }
       }
     }

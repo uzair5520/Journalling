@@ -476,7 +476,7 @@ fun TradeFormScreen(
               pendingTimestampConflicts = orderFlowState.pendingTimestampConflicts,
               isReadingLiquidityChart = orderFlowState.isReadingLiquidityChart,
               liquidityAutofillError = orderFlowState.liquidityAutofillError,
-              liquiditySnapshotDraft = orderFlowState.liquiditySnapshotDraft,
+              liquiditySnapshotDrafts = orderFlowState.liquiditySnapshotDrafts,
               liquidityAutofillWarnings = orderFlowState.liquidityAutofillWarnings,
               liquidityReferenceLastPrice = orderFlowState.liquidityReferenceLastPrice,
               formResetKey = formGeneration,
@@ -508,11 +508,13 @@ fun TradeFormScreen(
               onAcceptAllLiquidityAiDrafts = tradeViewModel::acceptAllLiquidityAiDrafts,
               onAcceptSelectedLiquidityAiDrafts = tradeViewModel::acceptSelectedLiquidityAiDrafts,
               onDiscardLiquidityAiDrafts = tradeViewModel::discardLiquidityAiDrafts,
-              onAppendLiquiditySnapshot = {
-                tradeViewModel.appendLiquiditySnapshot()
+              onAcceptLiquiditySnapshot = tradeViewModel::acceptLiquiditySnapshot,
+              onAppendLiquiditySnapshot = { draftId ->
+                tradeViewModel.appendLiquiditySnapshotToNotes(draftId)
                 onShowMessage(R.string.of_liq_ai_snapshot_appended)
               },
               onDismissLiquiditySnapshot = tradeViewModel::dismissLiquiditySnapshot,
+              onDeleteLiquiditySnapshot = tradeViewModel::deleteLiquiditySnapshot,
             )
           }
         }

@@ -31,6 +31,7 @@ enum class TradeFlowItemType {
   FOOTPRINT_CANDLE,
   CVD_POINT,
   LIQUIDITY_LEVEL,
+  LIQUIDITY_SNAPSHOT,
   ;
 
   companion object {
@@ -479,6 +480,136 @@ data class LiquidityLevelData(
 }
 
 @Immutable
+data class LiquiditySnapshotChartData(
+  val symbol: String? = null,
+  val venue: String? = null,
+  val timeframeOrWindow: String? = null,
+  val model: String? = null,
+  val lastPrice: String? = null,
+) {
+  fun hasAnyData(): Boolean =
+    !symbol.isNullOrBlank() ||
+      !venue.isNullOrBlank() ||
+      !timeframeOrWindow.isNullOrBlank() ||
+      !model.isNullOrBlank() ||
+      !lastPrice.isNullOrBlank()
+}
+
+@Immutable
+data class LiquiditySnapshotSummaryPair(
+  val label: String,
+  val value: String,
+)
+
+@Immutable
+data class LiquiditySnapshotData(
+  val chartType: String? = null,
+  val chart: LiquiditySnapshotChartData? = null,
+  val summary: List<LiquiditySnapshotSummaryPair> = emptyList(),
+) {
+  fun hasAnyData(): Boolean =
+    !chartType.isNullOrBlank() ||
+      (chart?.hasAnyData() == true) ||
+      summary.isNotEmpty()
+
+  fun toNotesLines(): String {
+    if (summary.isNotEmpty()) {
+      return summary.joinToString("\n") { "${it.label}: ${it.value}" }
+    }
+    val fallbackLines = mutableListOf<String>()
+    chart?.symbol?.trim()?.ifEmpty { null }?.let { fallbackLines += "Symbol: $it" }
+    chart?.venue?.trim()?.ifEmpty { null }?.let { fallbackLines += "Venue: $it" }
+    chart?.timeframeOrWindow?.trim()?.ifEmpty { null }?.let { fallbackLines += "Timeframe / window: $it" }
+    chart?.model?.trim()?.ifEmpty { null }?.let { fallbackLines += "Model: $it" }
+    chart?.lastPrice?.trim()?.ifEmpty { null }?.let { fallbackLines += "Last price: $it" }
+    return fallbackLines.joinToString("\n")
+  }
+}
+
+@Immutable
+data class LiquiditySnapshotDraft(
+  val id: String = UUID.randomUUID().toString(),
+  val snapshot: LiquiditySnapshotData,
+)
+
+@Immutable
+data class LiquiditySnapshotRatioSplit(
+  val firstFraction: Float,
+  val secondFraction: Float,
+)
+
+enum class LiquiditySnapshotTileAccent {
+  NONE,
+  BID_GREEN,
+  ASK_RED,
+}
+
+enum class LiquiditySnapshotValueSign {
+  NEUTRAL,
+  POSITIVE,
+  NEGATIVE,
+}
+
+object LiquiditySnapshotHelpers {
+  private val RATIO_REGEX = Regex(
+    """^\s*(\d+(?:\.\d+)?)\s*%?\s*:\s*(\d+(?:\.\d+)?)\s*%?\s*$""",
+  )
+
+  fun parseRatioSplit(value: String, label: String = ""): LiquiditySnapshotRatioSplit? {
+    val trimmed = value.trim()
+    val match = RATIO_REGEX.matchEntire(trimmed) ?: return null
+    val hasSpaceOrPercent = trimmed.contains(' ') || trimmed.contains('%')
+    val looksLikeTimeLabel = label.contains("time", ignoreCase = true) ||
+      label.contains("updated", ignoreCase = true) ||
+      label.contains("clock", ignoreCase = true)
+    if (!hasSpaceOrPercent && looksLikeTimeLabel) return null
+
+    val first = match.groupValues[1].toFloatOrNull() ?: return null
+    val second = match.groupValues[2].toFloatOrNull() ?: return null
+    val total = first + second
+    if (first < 0f || second < 0f || total <= 0f) return null
+    return LiquiditySnapshotRatioSplit(
+      firstFraction = (first / total).coerceIn(0f, 1f),
+      secondFraction = (second / total).coerceIn(0f, 1f),
+    )
+  }
+
+  fun detectValueSign(value: String): LiquiditySnapshotValueSign {
+    val trimmed = value.trim()
+    return when {
+      trimmed.startsWith("+") && trimmed.length > 1 -> LiquiditySnapshotValueSign.POSITIVE
+      trimmed.startsWith("-") && trimmed.length > 1 -> LiquiditySnapshotValueSign.NEGATIVE
+      else -> LiquiditySnapshotValueSign.NEUTRAL
+    }
+  }
+
+  fun detectTileAccent(label: String): LiquiditySnapshotTileAccent {
+    val hasBid = label.contains("bid", ignoreCase = true)
+    val hasAsk = label.contains("ask", ignoreCase = true)
+    return when {
+      hasBid && !hasAsk -> LiquiditySnapshotTileAccent.BID_GREEN
+      hasAsk && !hasBid -> LiquiditySnapshotTileAccent.ASK_RED
+      else -> LiquiditySnapshotTileAccent.NONE
+    }
+  }
+
+  fun formatChartTypeLabel(raw: String?): String? {
+    val clean = raw?.trim()?.ifEmpty { null } ?: return null
+    return when (clean.uppercase().replace('-', '_').replace(' ', '_')) {
+      "LIQUIDATION_HEATMAP", "LIQUIDITY_HEATMAP" -> "Liquidation heatmap"
+      "ORDER_BOOK_HEATMAP", "ORDERBOOK_HEATMAP", "BOOKMAP" -> "Order book heatmap"
+      "LARGE_ORDERS", "DOM" -> "Large orders"
+      else -> {
+        val spaced = clean.replace('_', ' ').lowercase()
+        spaced.replaceFirstChar { ch ->
+          if (ch.isLowerCase()) ch.titlecase() else ch.toString()
+        }
+      }
+    }
+  }
+}
+
+@Immutable
 data class TradeFlowItem(
   val id: String = UUID.randomUUID().toString(),
   val tradeId: String = "",
@@ -497,6 +628,9 @@ data class TradeFlowItem(
 
   fun asLiquidityLevelOrNull(): LiquidityLevelData? =
     if (itemType == TradeFlowItemType.LIQUIDITY_LEVEL) LiquidityLevelCodec.decode(dataJson) else null
+
+  fun asLiquiditySnapshotOrNull(): LiquiditySnapshotData? =
+    if (itemType == TradeFlowItemType.LIQUIDITY_SNAPSHOT) LiquiditySnapshotCodec.decode(dataJson) else null
 
   companion object {
     fun fromFootprintCandle(
@@ -556,6 +690,25 @@ data class TradeFlowItem(
       isDeleted = isDeleted,
     )
 
+    fun fromLiquiditySnapshot(
+      snapshot: LiquiditySnapshotData,
+      id: String = UUID.randomUUID().toString(),
+      tradeId: String = "",
+      sortOrder: Int = 0,
+      source: TradeFlowSource = TradeFlowSource.AI_ACCEPTED,
+      updatedAt: Long = System.currentTimeMillis(),
+      isDeleted: Boolean = false,
+    ): TradeFlowItem = TradeFlowItem(
+      id = id,
+      tradeId = tradeId,
+      itemType = TradeFlowItemType.LIQUIDITY_SNAPSHOT,
+      sortOrder = sortOrder,
+      dataJson = LiquiditySnapshotCodec.encode(snapshot),
+      source = source,
+      updatedAt = updatedAt,
+      isDeleted = isDeleted,
+    )
+
     fun sortFootprintCandles(items: List<TradeFlowItem>): List<Pair<TradeFlowItem, FootprintCandleData>> =
       items
         .asSequence()
@@ -609,6 +762,180 @@ data class TradeFlowItem(
           a.first.id.compareTo(b.first.id)
         }
         .toList()
+
+    fun sortLiquiditySnapshots(items: List<TradeFlowItem>): List<Pair<TradeFlowItem, LiquiditySnapshotData>> =
+      items
+        .asSequence()
+        .filter { !it.isDeleted && it.itemType == TradeFlowItemType.LIQUIDITY_SNAPSHOT }
+        .map { it to LiquiditySnapshotCodec.decode(it.dataJson) }
+        .sortedWith(
+          compareBy<Pair<TradeFlowItem, LiquiditySnapshotData>>(
+            { it.first.sortOrder },
+            { it.first.updatedAt },
+            { it.first.id },
+          ),
+        )
+        .toList()
+  }
+}
+
+object LiquiditySnapshotCodec {
+  private val rootOptions = JsonReader.Options.of(
+    "chart_type",
+    "chart",
+    "summary",
+  )
+
+  private val chartOptions = JsonReader.Options.of(
+    "symbol",
+    "venue",
+    "timeframe_or_window",
+    "model",
+    "last_price",
+  )
+
+  private val summaryPairOptions = JsonReader.Options.of(
+    "label",
+    "value",
+  )
+
+  fun encode(snapshot: LiquiditySnapshotData): String {
+    val buffer = Buffer()
+    JsonWriter.of(buffer).use { writer ->
+      writer.beginObject()
+      snapshot.chartType?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        writer.name("chart_type").value(it)
+      }
+      val chart = snapshot.chart
+      if (chart != null && chart.hasAnyData()) {
+        writer.name("chart")
+        writer.beginObject()
+        chart.symbol?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("symbol").value(it) }
+        chart.venue?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("venue").value(it) }
+        chart.timeframeOrWindow?.trim()?.takeIf { it.isNotEmpty() }?.let {
+          writer.name("timeframe_or_window").value(it)
+        }
+        chart.model?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("model").value(it) }
+        chart.lastPrice?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("last_price").value(it) }
+        writer.endObject()
+      }
+      if (snapshot.summary.isNotEmpty()) {
+        writer.name("summary")
+        writer.beginArray()
+        snapshot.summary.forEach { pair ->
+          val cleanLabel = pair.label.trim()
+          val cleanValue = pair.value.trim()
+          if (cleanLabel.isNotEmpty() && cleanValue.isNotEmpty()) {
+            writer.beginObject()
+            writer.name("label").value(cleanLabel)
+            writer.name("value").value(cleanValue)
+            writer.endObject()
+          }
+        }
+        writer.endArray()
+      }
+      writer.endObject()
+    }
+    return buffer.readUtf8()
+  }
+
+  fun decode(rawJson: String?): LiquiditySnapshotData {
+    val clean = rawJson?.trim()?.ifEmpty { null } ?: return LiquiditySnapshotData()
+    return runCatching {
+      var chartType: String? = null
+      var chart: LiquiditySnapshotChartData? = null
+      val summary = mutableListOf<LiquiditySnapshotSummaryPair>()
+
+      JsonReader.of(Buffer().writeUtf8(clean)).use { reader ->
+        if (reader.peek() != JsonReader.Token.BEGIN_OBJECT) {
+          return LiquiditySnapshotData()
+        }
+        reader.beginObject()
+        while (reader.hasNext()) {
+          when (reader.selectName(rootOptions)) {
+            0 -> chartType = reader.readNullableNonBlankString()
+            1 -> {
+              if (reader.peek() == JsonReader.Token.BEGIN_OBJECT) {
+                var symbol: String? = null
+                var venue: String? = null
+                var timeframeOrWindow: String? = null
+                var model: String? = null
+                var lastPrice: String? = null
+                reader.beginObject()
+                while (reader.hasNext()) {
+                  when (reader.selectName(chartOptions)) {
+                    0 -> symbol = reader.readNullableNonBlankString()
+                    1 -> venue = reader.readNullableNonBlankString()
+                    2 -> timeframeOrWindow = reader.readNullableNonBlankString()
+                    3 -> model = reader.readNullableNonBlankString()
+                    4 -> lastPrice = reader.readNullableNonBlankString()
+                    else -> {
+                      reader.skipName()
+                      reader.skipValue()
+                    }
+                  }
+                }
+                reader.endObject()
+                val parsedChart = LiquiditySnapshotChartData(
+                  symbol = symbol,
+                  venue = venue,
+                  timeframeOrWindow = timeframeOrWindow,
+                  model = model,
+                  lastPrice = lastPrice,
+                )
+                if (parsedChart.hasAnyData()) {
+                  chart = parsedChart
+                }
+              } else {
+                reader.skipValue()
+              }
+            }
+            2 -> {
+              if (reader.peek() == JsonReader.Token.BEGIN_ARRAY) {
+                reader.beginArray()
+                while (reader.hasNext()) {
+                  if (reader.peek() == JsonReader.Token.BEGIN_OBJECT) {
+                    var label: String? = null
+                    var value: String? = null
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                      when (reader.selectName(summaryPairOptions)) {
+                        0 -> label = reader.readNullableNonBlankString()
+                        1 -> value = reader.readNullableNonBlankString()
+                        else -> {
+                          reader.skipName()
+                          reader.skipValue()
+                        }
+                      }
+                    }
+                    reader.endObject()
+                    if (!label.isNullOrEmpty() && !value.isNullOrEmpty()) {
+                      summary += LiquiditySnapshotSummaryPair(label = label, value = value)
+                    }
+                  } else {
+                    reader.skipValue()
+                  }
+                }
+                reader.endArray()
+              } else {
+                reader.skipValue()
+              }
+            }
+            else -> {
+              reader.skipName()
+              reader.skipValue()
+            }
+          }
+        }
+        reader.endObject()
+      }
+
+      LiquiditySnapshotData(
+        chartType = chartType,
+        chart = chart,
+        summary = summary,
+      )
+    }.getOrDefault(LiquiditySnapshotData())
   }
 }
 

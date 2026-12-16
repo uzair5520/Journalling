@@ -793,11 +793,14 @@
     <string name="of_liq_ai_review_subtitle">Nearest 20 levels ticked by default. Tap any level to edit (edited levels become User entries).</string>
     <string name="of_liq_ai_review_bookmap_title">Bookmap starter pack pre-fills</string>
     <string name="of_liq_ai_edited_becomes_user">Saving changes marks this level as User-entered</string>
-    <string name="of_liq_ai_snapshot_title">Chart snapshot draft for Notes</string>
-    <string name="of_liq_ai_snapshot_hint">Appends to your existing Notes without overwriting.</string>
-    <string name="of_liq_ai_append_snapshot">Append snapshot</string>
+    <string name="of_liq_ai_snapshot_title">Liquidity snapshot</string>
+    <string name="of_liq_ai_snapshot_hint">Accept to save on this trade, or append tiles to Notes.</string>
+    <string name="of_liq_ai_accept_snapshot">Accept snapshot</string>
+    <string name="of_liq_ai_append_snapshot">Append to Notes</string>
     <string name="of_liq_ai_dismiss_snapshot">Dismiss</string>
     <string name="of_liq_ai_snapshot_appended">Snapshot appended to notes</string>
+    <string name="of_liq_snapshot_delete_cd">Delete liquidity snapshot</string>
+    <string name="of_liq_snapshot_last_price">Last %1$s</string>
 
     <!-- Stage T6: Trade Statistics -->
     <string name="trades_mode_list">List</string>

@@ -4,6 +4,8 @@ import com.example.data.remote.AutofillCvdShownDto
 import com.example.model.AutofillTimestampCollision
 import com.example.model.FootprintCandleCodec
 import com.example.model.KARACHI_ZONE_ID
+import com.example.model.LiquiditySnapshotCodec
+import com.example.model.LiquiditySnapshotDraft
 import com.example.model.ObservationSource
 import com.example.model.TradeDirection
 import com.example.model.TradeFlowSource
@@ -90,6 +92,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "aiAutofillCvdShown",
     "pendingTimestampConflicts",
     "liquiditySnapshotDraft",
+    "liquiditySnapshotDrafts",
     "liquidityAutofillWarnings",
     "liquidityReferenceLastPriceText",
   )
@@ -133,6 +136,11 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "existingItemId",
     "existingTimeMillis",
     "timeLabel",
+  )
+
+  private val snapshotDraftOptions: JsonReader.Options = JsonReader.Options.of(
+    "id",
+    "dataJson",
   )
 
   override fun fromJson(reader: JsonReader): TradeDraftDto {
@@ -212,6 +220,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     var aiAutofillCvdShown: List<AutofillCvdShownDto> = emptyList()
     var pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList()
     var liquiditySnapshotDraft: String? = null
+    var liquiditySnapshotDrafts: List<LiquiditySnapshotDraft> = emptyList()
     var liquidityAutofillWarnings: List<String> = emptyList()
     var liquidityReferenceLastPriceText: String? = null
 
@@ -355,8 +364,9 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
         73 -> aiAutofillCvdShown = readCvdShownDraftList(reader)
         74 -> pendingTimestampConflicts = readCollisionDraftList(reader)
         75 -> liquiditySnapshotDraft = readNullableString(reader)
-        76 -> liquidityAutofillWarnings = readStringList(reader)
-        77 -> liquidityReferenceLastPriceText = readNullableString(reader)
+        76 -> liquiditySnapshotDrafts = readSnapshotDraftList(reader)
+        77 -> liquidityAutofillWarnings = readStringList(reader)
+        78 -> liquidityReferenceLastPriceText = readNullableString(reader)
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -442,6 +452,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       aiAutofillCvdShown = aiAutofillCvdShown,
       pendingTimestampConflicts = pendingTimestampConflicts,
       liquiditySnapshotDraft = liquiditySnapshotDraft,
+      liquiditySnapshotDrafts = liquiditySnapshotDrafts,
       liquidityAutofillWarnings = liquidityAutofillWarnings,
       liquidityReferenceLastPriceText = liquidityReferenceLastPriceText,
     )
@@ -595,6 +606,15 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     }
     writer.endArray()
     writer.name("liquiditySnapshotDraft").value(value.liquiditySnapshotDraft)
+    writer.name("liquiditySnapshotDrafts")
+    writer.beginArray()
+    value.liquiditySnapshotDrafts.forEach { draft ->
+      writer.beginObject()
+      writer.name("id").value(draft.id)
+      writer.name("dataJson").value(LiquiditySnapshotCodec.encode(draft.snapshot))
+      writer.endObject()
+    }
+    writer.endArray()
     writer.name("liquidityAutofillWarnings")
     writer.beginArray()
     value.liquidityAutofillWarnings.forEach { writer.value(it) }
@@ -803,6 +823,42 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
           existingTimeMillis = validTime,
           timeLabel = timeLabel,
         )
+      } else {
+        reader.skipValue()
+      }
+    }
+    reader.endArray()
+    return list
+  }
+
+  private fun readSnapshotDraftList(reader: JsonReader): List<LiquiditySnapshotDraft> {
+    if (reader.peek() != JsonReader.Token.BEGIN_ARRAY) {
+      reader.skipValue()
+      return emptyList()
+    }
+    val list = mutableListOf<LiquiditySnapshotDraft>()
+    reader.beginArray()
+    while (reader.hasNext()) {
+      if (reader.peek() == JsonReader.Token.BEGIN_OBJECT) {
+        var id: String? = null
+        var dataJson: String? = null
+        reader.beginObject()
+        while (reader.hasNext()) {
+          when (reader.selectName(snapshotDraftOptions)) {
+            0 -> id = readNullableString(reader)
+            1 -> dataJson = readNullableString(reader)
+            else -> {
+              reader.skipName()
+              reader.skipValue()
+            }
+          }
+        }
+        reader.endObject()
+        val validId = id?.trim()?.ifEmpty { null } ?: continue
+        val decoded = LiquiditySnapshotCodec.decode(dataJson)
+        if (decoded.hasAnyData()) {
+          list += LiquiditySnapshotDraft(id = validId, snapshot = decoded)
+        }
       } else {
         reader.skipValue()
       }

@@ -67,6 +67,8 @@ import com.example.model.CvdPointData
 import com.example.model.CvdSeriesCalculator
 import com.example.model.FootprintCandleData
 import com.example.model.LiquidityLevelData
+import com.example.model.LiquiditySnapshotData
+import com.example.model.LiquiditySnapshotDraft
 import com.example.model.LiquiditySummary
 import com.example.model.ObservationFieldDef
 import com.example.model.ObservationKind
@@ -103,7 +105,7 @@ fun OrderFlowSectionContent(
   pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList(),
   isReadingLiquidityChart: Boolean = false,
   liquidityAutofillError: FootprintAutofillErrorKind? = null,
-  liquiditySnapshotDraft: String? = null,
+  liquiditySnapshotDrafts: List<LiquiditySnapshotDraft> = emptyList(),
   liquidityAutofillWarnings: List<String> = emptyList(),
   liquidityReferenceLastPrice: BigDecimal? = null,
   formResetKey: Any,
@@ -135,8 +137,10 @@ fun OrderFlowSectionContent(
   onAcceptAllLiquidityAiDrafts: () -> Unit = {},
   onAcceptSelectedLiquidityAiDrafts: (Set<String>, Boolean) -> Unit = { _, _ -> },
   onDiscardLiquidityAiDrafts: () -> Unit = {},
-  onAppendLiquiditySnapshot: () -> Unit = {},
-  onDismissLiquiditySnapshot: () -> Unit = {},
+  onAcceptLiquiditySnapshot: (String) -> Unit = {},
+  onAppendLiquiditySnapshot: (String) -> Unit = {},
+  onDismissLiquiditySnapshot: (String) -> Unit = {},
+  onDeleteLiquiditySnapshot: (String) -> Unit = {},
 ) {
   val customBySection = remember(customFieldDefs) {
     customFieldDefs.groupBy { it.section }
@@ -149,6 +153,9 @@ fun OrderFlowSectionContent(
   }
   val liquidityLevels = remember(flowItems) {
     TradeFlowItem.sortLiquidityLevels(flowItems)
+  }
+  val liquiditySnapshots = remember(flowItems) {
+    TradeFlowItem.sortLiquiditySnapshots(flowItems)
   }
   val chartTimezone = remember(valuesByKey[OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEZONE]?.textValue) {
     TradeSessionClassifier.sanitizeZoneId(
@@ -172,7 +179,9 @@ fun OrderFlowSectionContent(
       val flowItemCount = when (section) {
         ObservationSection.FOOTPRINT -> footprintCandles.count { it.first.source != TradeFlowSource.AI_DRAFT }
         ObservationSection.CVD -> manualCvdPoints.count { it.first.source != TradeFlowSource.AI_DRAFT }
-        ObservationSection.LIQUIDITY -> liquidityLevels.count { it.first.source != TradeFlowSource.AI_DRAFT }
+        ObservationSection.LIQUIDITY -> {
+          liquidityLevels.count { it.first.source != TradeFlowSource.AI_DRAFT } + liquiditySnapshots.size
+        }
         else -> 0
       }
       val filledCount = remember(valuesByKey, builtIns, customs, flowItemCount, aiDraftOrderFlowKeys) {
@@ -195,6 +204,7 @@ fun OrderFlowSectionContent(
         manualCvdPoints = manualCvdPoints,
         cvdSeries = cvdSeries,
         liquidityLevels = liquidityLevels,
+        liquiditySnapshots = liquiditySnapshots,
         liquiditySummary = liquiditySummary,
         entryPrice = entryPrice,
         stopLoss = stopLoss,
@@ -214,7 +224,7 @@ fun OrderFlowSectionContent(
         isReadingLiquidityChart = isReadingLiquidityChart,
         liquidityAutofillError = liquidityAutofillError,
         liquidityDraftKeys = liquidityDraftKeys,
-        liquiditySnapshotDraft = liquiditySnapshotDraft,
+        liquiditySnapshotDrafts = liquiditySnapshotDrafts,
         liquidityAutofillWarnings = liquidityAutofillWarnings,
         liquidityReferenceLastPrice = liquidityReferenceLastPrice,
         formResetKey = formResetKey,
@@ -246,8 +256,10 @@ fun OrderFlowSectionContent(
         onAcceptAllLiquidityAiDrafts = onAcceptAllLiquidityAiDrafts,
         onAcceptSelectedLiquidityAiDrafts = onAcceptSelectedLiquidityAiDrafts,
         onDiscardLiquidityAiDrafts = onDiscardLiquidityAiDrafts,
+        onAcceptLiquiditySnapshot = onAcceptLiquiditySnapshot,
         onAppendLiquiditySnapshot = onAppendLiquiditySnapshot,
         onDismissLiquiditySnapshot = onDismissLiquiditySnapshot,
+        onDeleteLiquiditySnapshot = onDeleteLiquiditySnapshot,
       )
     }
   }
@@ -264,6 +276,7 @@ private fun OrderFlowSubSectionCard(
   manualCvdPoints: List<Pair<TradeFlowItem, CvdPointData>>,
   cvdSeries: List<CvdSeriesCalculator.CvdChartPoint>,
   liquidityLevels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+  liquiditySnapshots: List<Pair<TradeFlowItem, LiquiditySnapshotData>>,
   liquiditySummary: LiquiditySummary,
   entryPrice: BigDecimal?,
   stopLoss: BigDecimal?,
@@ -283,7 +296,7 @@ private fun OrderFlowSubSectionCard(
   isReadingLiquidityChart: Boolean,
   liquidityAutofillError: FootprintAutofillErrorKind?,
   liquidityDraftKeys: Set<String>,
-  liquiditySnapshotDraft: String?,
+  liquiditySnapshotDrafts: List<LiquiditySnapshotDraft>,
   liquidityAutofillWarnings: List<String>,
   liquidityReferenceLastPrice: BigDecimal?,
   formResetKey: Any,
@@ -315,8 +328,10 @@ private fun OrderFlowSubSectionCard(
   onAcceptAllLiquidityAiDrafts: () -> Unit,
   onAcceptSelectedLiquidityAiDrafts: (Set<String>, Boolean) -> Unit,
   onDiscardLiquidityAiDrafts: () -> Unit,
-  onAppendLiquiditySnapshot: () -> Unit,
-  onDismissLiquiditySnapshot: () -> Unit,
+  onAcceptLiquiditySnapshot: (String) -> Unit,
+  onAppendLiquiditySnapshot: (String) -> Unit,
+  onDismissLiquiditySnapshot: (String) -> Unit,
+  onDeleteLiquiditySnapshot: (String) -> Unit,
 ) {
   val isInterpretation = section.defaultKind == ObservationKind.INTERPRETATION
   var expanded by rememberSaveable(section.name) { mutableStateOf(true) }
@@ -471,6 +486,7 @@ private fun OrderFlowSubSectionCard(
                 customFields = customFields,
                 valuesByKey = valuesByKey,
                 levels = liquidityLevels,
+                savedSnapshots = liquiditySnapshots,
                 summary = liquiditySummary,
                 entryPrice = entryPrice,
                 stopLoss = stopLoss,
@@ -481,7 +497,7 @@ private fun OrderFlowSubSectionCard(
                 isReadingChart = isReadingLiquidityChart,
                 autofillError = liquidityAutofillError,
                 aiDraftOrderFlowKeys = liquidityDraftKeys,
-                liquiditySnapshotDraft = liquiditySnapshotDraft,
+                liquiditySnapshotDrafts = liquiditySnapshotDrafts,
                 aiAutofillWarnings = liquidityAutofillWarnings,
                 liquidityReferenceLastPrice = liquidityReferenceLastPrice,
                 formResetKey = formResetKey,
@@ -498,8 +514,10 @@ private fun OrderFlowSubSectionCard(
                 onAcceptAllDrafts = onAcceptAllLiquidityAiDrafts,
                 onAcceptSelectedDrafts = onAcceptSelectedLiquidityAiDrafts,
                 onDiscardDrafts = onDiscardLiquidityAiDrafts,
+                onAcceptSnapshot = onAcceptLiquiditySnapshot,
                 onAppendSnapshot = onAppendLiquiditySnapshot,
                 onDismissSnapshot = onDismissLiquiditySnapshot,
+                onDeleteSavedSnapshot = onDeleteLiquiditySnapshot,
               )
             }
             else -> {

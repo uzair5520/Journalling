@@ -9,9 +9,18 @@ import com.example.model.LiquidityLevelData
 import com.example.model.LiquidityLevelType
 import com.example.model.LiquiditySide
 import com.example.model.LiquiditySizeUnit
+import com.example.model.LiquiditySnapshotChartData
+import com.example.model.LiquiditySnapshotCodec
+import com.example.model.LiquiditySnapshotData
+import com.example.model.LiquiditySnapshotDraft
+import com.example.model.LiquiditySnapshotHelpers
+import com.example.model.LiquiditySnapshotSummaryPair
+import com.example.model.LiquiditySnapshotTileAccent
+import com.example.model.LiquiditySnapshotValueSign
 import com.example.model.LiquiditySummaryCalculator
 import com.example.model.MAX_LIQUIDITY_LEVELS_PER_TRADE
 import com.example.model.TradeFlowItem
+import com.example.model.TradeFlowItemType
 import com.example.model.TradeFlowSource
 import com.example.ui.TradeDraftDto
 import com.example.ui.TradeDraftJsonAdapter
@@ -424,5 +433,152 @@ class LiquidityAutofillLogicTest {
     assertEquals(draft.liquiditySnapshotDraft, restored!!.liquiditySnapshotDraft)
     assertEquals(draft.liquidityAutofillWarnings, restored.liquidityAutofillWarnings)
     assertEquals(draft.liquidityReferenceLastPriceText, restored.liquidityReferenceLastPriceText)
+  }
+
+  @Test
+  fun liquiditySnapshotCodec_encodesExactSchemaAndRoundTrips() {
+    val snapshot = LiquiditySnapshotData(
+      chartType = "LIQUIDATION_HEATMAP",
+      chart = LiquiditySnapshotChartData(
+        symbol = "BTCUSDT",
+        venue = "CoinGlass Aggregated",
+        timeframeOrWindow = "24h",
+        model = "Model 1",
+        lastPrice = "96,500",
+      ),
+      summary = listOf(
+        LiquiditySnapshotSummaryPair("Bid / Ask Ratio", "52 : 48"),
+        LiquiditySnapshotSummaryPair("24h Net Delta", "+18.2M"),
+      ),
+    )
+
+    val json = LiquiditySnapshotCodec.encode(snapshot)
+    assertTrue(json.contains("\"chart_type\":\"LIQUIDATION_HEATMAP\""))
+    assertTrue(json.contains("\"timeframe_or_window\":\"24h\""))
+    assertTrue(json.contains("\"last_price\":\"96,500\""))
+    assertTrue(json.contains("\"summary\":["))
+
+    val decoded = LiquiditySnapshotCodec.decode(json)
+    assertEquals(snapshot, decoded)
+
+    val item = TradeFlowItem.fromLiquiditySnapshot(
+      snapshot = snapshot,
+      id = "snap-1",
+      tradeId = "trade-1",
+      sortOrder = 0,
+      source = TradeFlowSource.AI_ACCEPTED,
+    )
+    assertEquals(TradeFlowItemType.LIQUIDITY_SNAPSHOT, item.itemType)
+    assertEquals(TradeFlowSource.AI_ACCEPTED, item.source)
+    assertEquals(snapshot, item.asLiquiditySnapshotOrNull())
+
+    val sorted = TradeFlowItem.sortLiquiditySnapshots(listOf(item))
+    assertEquals(1, sorted.size)
+    assertEquals(snapshot, sorted.first().second)
+  }
+
+  @Test
+  fun liquiditySnapshotHelpers_detectSignRatioTileAccentChartTypeAndNotes() {
+    val split = LiquiditySnapshotHelpers.parseRatioSplit("52 : 48", "Bid / Ask Ratio")
+    assertNotNull(split)
+    assertEquals(0.52f, split!!.firstFraction, 0.001f)
+    assertEquals(0.48f, split.secondFraction, 0.001f)
+
+    val pctSplit = LiquiditySnapshotHelpers.parseRatioSplit("62.5% : 37.5%", "Long vs Short")
+    assertNotNull(pctSplit)
+    assertEquals(0.625f, pctSplit!!.firstFraction, 0.001f)
+    assertEquals(0.375f, pctSplit.secondFraction, 0.001f)
+
+    assertNull(LiquiditySnapshotHelpers.parseRatioSplit("14:30", "Snapshot time"))
+    assertNull(LiquiditySnapshotHelpers.parseRatioSplit("Ask heavy", "Imbalance"))
+
+    assertEquals(LiquiditySnapshotValueSign.POSITIVE, LiquiditySnapshotHelpers.detectValueSign("+14.5M"))
+    assertEquals(LiquiditySnapshotValueSign.NEGATIVE, LiquiditySnapshotHelpers.detectValueSign("-8.2%"))
+    assertEquals(LiquiditySnapshotValueSign.NEUTRAL, LiquiditySnapshotHelpers.detectValueSign("-"))
+    assertEquals(LiquiditySnapshotValueSign.NEUTRAL, LiquiditySnapshotHelpers.detectValueSign("96,500"))
+
+    assertEquals(LiquiditySnapshotTileAccent.BID_GREEN, LiquiditySnapshotHelpers.detectTileAccent("Largest Bid Wall"))
+    assertEquals(LiquiditySnapshotTileAccent.ASK_RED, LiquiditySnapshotHelpers.detectTileAccent("Top Ask Cluster"))
+    assertEquals(LiquiditySnapshotTileAccent.NONE, LiquiditySnapshotHelpers.detectTileAccent("Bid : Ask Ratio"))
+    assertEquals(LiquiditySnapshotTileAccent.NONE, LiquiditySnapshotHelpers.detectTileAccent("24h High Liq"))
+
+    assertEquals("Liquidation heatmap", LiquiditySnapshotHelpers.formatChartTypeLabel("LIQUIDITY_HEATMAP"))
+    assertEquals("Order book heatmap", LiquiditySnapshotHelpers.formatChartTypeLabel("BOOKMAP"))
+    assertEquals("Large orders", LiquiditySnapshotHelpers.formatChartTypeLabel("LARGE_ORDERS"))
+
+    val snapshot = LiquiditySnapshotData(
+      chartType = "BOOKMAP",
+      summary = listOf(
+        LiquiditySnapshotSummaryPair("Largest Bid Wall", "${'$'}14.5M"),
+        LiquiditySnapshotSummaryPair("Net Skew", "+12%"),
+      ),
+    )
+    assertEquals(
+      "Largest Bid Wall: ${'$'}14.5M\nNet Skew: +12%",
+      snapshot.toNotesLines(),
+    )
+  }
+
+  @Test
+  fun mapperAndDraftAdapter_mapMultipleScreenshotsAndRoundTripDrafts() {
+    val json = """
+      {
+        "screenshots": [
+          {
+            "image": "img1",
+            "chart_type": "LIQUIDATION_HEATMAP",
+            "chart": {
+              "symbol": "BTCUSDT",
+              "venue": "CoinGlass",
+              "timeframe_or_window": "24h",
+              "last_price": "96,500",
+              "last_price_num": 96500
+            },
+            "summary": [
+              {"label": "Long vs Short", "value": "52 : 48"}
+            ]
+          },
+          {
+            "image": "img2",
+            "chart_type": "LARGE_ORDERS",
+            "chart": {
+              "symbol": "BTCUSDT",
+              "venue": "Binance",
+              "timeframe_or_window": "15m",
+              "last_price": "96,490"
+            },
+            "summary": [
+              {"label": "Bid delta", "value": "+4.2M"}
+            ]
+          }
+        ],
+        "levels": []
+      }
+    """.trimIndent()
+
+    val dto = buildLiquidityAutofillMoshi(moshi)
+      .adapter(LiquidityAutofillResponseDto::class.java)
+      .fromJson(json)!!
+
+    val mapped = LiquidityAutofillMapper.mapResponse(
+      response = dto,
+      entryPrice = null,
+      existingConfirmedLevels = emptyList(),
+    )
+    assertEquals(2, mapped.snapshots.size)
+    assertEquals("LIQUIDATION_HEATMAP", mapped.snapshots[0].chartType)
+    assertEquals("LARGE_ORDERS", mapped.snapshots[1].chartType)
+
+    val draft = TradeDraftDto(
+      tradeDateMillis = 1_700_000_000_000L,
+      liquiditySnapshotDrafts = mapped.snapshots.mapIndexed { idx, snap ->
+        LiquiditySnapshotDraft(id = "snap-draft-$idx", snapshot = snap)
+      },
+    )
+    val encoded = TradeDraftJsonAdapter.toJson(draft)
+    val decoded = TradeDraftJsonAdapter.fromJson(encoded)!!
+    assertEquals(2, decoded.liquiditySnapshotDrafts.size)
+    assertEquals(mapped.snapshots[0], decoded.liquiditySnapshotDrafts[0].snapshot)
+    assertEquals(mapped.snapshots[1], decoded.liquiditySnapshotDrafts[1].snapshot)
   }
 }

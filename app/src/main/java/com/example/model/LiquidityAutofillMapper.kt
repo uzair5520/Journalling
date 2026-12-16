@@ -13,6 +13,7 @@ const val AI_LIQUIDITY_ORIGIN = "AI_LIQUIDITY"
 data class LiquidityAutofillMappedResult(
   val mappedLevels: List<LiquidityLevelData> = emptyList(),
   val skippedDuplicatesCount: Int = 0,
+  val snapshots: List<LiquiditySnapshotData> = emptyList(),
   val snapshotBlock: String? = null,
   val referenceLastPrice: BigDecimal? = null,
   val bookmapPrefills: Map<String, String> = emptyMap(),
@@ -61,6 +62,7 @@ object LiquidityAutofillMapper {
       keptLevels
     }
 
+    val snapshots = mapScreenshotsToSnapshots(response.screenshots)
     val snapshotBlock = buildSnapshotBlock(response.screenshots)
     val bookmapPrefills = buildBookmapPrefills(
       levels = response.levels,
@@ -74,6 +76,7 @@ object LiquidityAutofillMapper {
     return LiquidityAutofillMappedResult(
       mappedLevels = sortedLevels,
       skippedDuplicatesCount = skippedDuplicates,
+      snapshots = snapshots,
       snapshotBlock = snapshotBlock,
       referenceLastPrice = referenceLastPrice,
       bookmapPrefills = bookmapPrefills,
@@ -193,6 +196,43 @@ object LiquidityAutofillMapper {
       low.compareTo(referencePrice) > 0 -> low.subtract(referencePrice)
       high.compareTo(referencePrice) < 0 -> referencePrice.subtract(high)
       else -> BigDecimal.ZERO
+    }
+  }
+
+  fun mapScreenshotsToSnapshots(screenshots: List<LiquidityAutofillScreenshotDto>): List<LiquiditySnapshotData> {
+    if (screenshots.isEmpty()) return emptyList()
+    return screenshots.mapNotNull { screenshot ->
+      val chartType = screenshot.chart_type?.trim()?.ifEmpty { null }
+      val chartDto = screenshot.chart
+      val chart = if (chartDto != null) {
+        val candidate = LiquiditySnapshotChartData(
+          symbol = chartDto.symbol?.trim()?.ifEmpty { null },
+          venue = chartDto.venue?.trim()?.ifEmpty { null },
+          timeframeOrWindow = chartDto.timeframe_or_window?.trim()?.ifEmpty { null },
+          model = chartDto.model?.trim()?.ifEmpty { null },
+          lastPrice = chartDto.last_price?.trim()?.ifEmpty { null }
+            ?: chartDto.last_price_num?.let { OrderFlowNumberParser.formatRawEditable(it) }?.ifEmpty { null },
+        )
+        candidate.takeIf { it.hasAnyData() }
+      } else {
+        null
+      }
+
+      val seenPairs = mutableSetOf<String>()
+      val summary = screenshot.summary.mapNotNull { pair ->
+        val label = pair.label?.trim()?.ifEmpty { null } ?: return@mapNotNull null
+        val value = pair.value?.trim()?.ifEmpty { null } ?: return@mapNotNull null
+        val dedupeKey = "${label.lowercase()}|${value.lowercase()}"
+        if (!seenPairs.add(dedupeKey)) return@mapNotNull null
+        LiquiditySnapshotSummaryPair(label = label, value = value)
+      }
+
+      val snapshot = LiquiditySnapshotData(
+        chartType = chartType,
+        chart = chart,
+        summary = summary,
+      )
+      snapshot.takeIf { it.hasAnyData() }
     }
   }
 

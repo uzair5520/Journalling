@@ -248,6 +248,7 @@ class TradeRepository(
         TradeFlowItemType.FOOTPRINT_CANDLE.name,
         TradeFlowItemType.CVD_POINT.name,
         TradeFlowItemType.LIQUIDITY_LEVEL.name,
+        TradeFlowItemType.LIQUIDITY_SNAPSHOT.name,
       )
       val existingFlowEntities = tradeFlowItemDao.getAllItemsForTrade(trade.id)
       val existingFlowById = existingFlowEntities.associateBy { it.id }
@@ -255,7 +256,8 @@ class TradeRepository(
         !it.isDeleted && (
           it.itemType == TradeFlowItemType.FOOTPRINT_CANDLE ||
             it.itemType == TradeFlowItemType.CVD_POINT ||
-            it.itemType == TradeFlowItemType.LIQUIDITY_LEVEL
+            it.itemType == TradeFlowItemType.LIQUIDITY_LEVEL ||
+            it.itemType == TradeFlowItemType.LIQUIDITY_SNAPSHOT
           )
       }
       val activeFlowById = activeFlowManaged.associateBy { it.id }

@@ -21,6 +21,7 @@ import com.example.model.FootprintCandleData
 import com.example.model.KARACHI_ZONE_ID
 import com.example.model.LiquidityAutofillMapper
 import com.example.model.LiquidityLevelData
+import com.example.model.LiquiditySnapshotDraft
 import com.example.model.LiquiditySummary
 import com.example.model.LiquiditySummaryCalculator
 import com.example.model.MAX_FOOTPRINT_CANDLES_PER_TRADE
@@ -213,6 +214,7 @@ data class TradeDraftDto(
   val aiAutofillCvdShown: List<AutofillCvdShownDto> = emptyList(),
   val pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList(),
   val liquiditySnapshotDraft: String? = null,
+  val liquiditySnapshotDrafts: List<LiquiditySnapshotDraft> = emptyList(),
   val liquidityAutofillWarnings: List<String> = emptyList(),
   val liquidityReferenceLastPriceText: String? = null,
 )
@@ -305,7 +307,7 @@ data class TradeFormState(
   val pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList(),
   val isReadingLiquidityChart: Boolean = false,
   val liquidityAutofillError: FootprintAutofillErrorKind? = null,
-  val liquiditySnapshotDraft: String? = null,
+  val liquiditySnapshotDrafts: List<LiquiditySnapshotDraft> = emptyList(),
   val liquidityAutofillWarnings: List<String> = emptyList(),
   val liquidityReferenceLastPrice: BigDecimal? = null,
 ) {
@@ -450,7 +452,7 @@ data class TradeFormState(
     pendingTimestampConflicts = pendingTimestampConflicts,
     isReadingLiquidityChart = isReadingLiquidityChart,
     liquidityAutofillError = liquidityAutofillError,
-    liquiditySnapshotDraft = liquiditySnapshotDraft,
+    liquiditySnapshotDrafts = liquiditySnapshotDrafts,
     liquidityAutofillWarnings = liquidityAutofillWarnings,
     liquidityReferenceLastPrice = liquidityReferenceLastPrice,
   )
@@ -564,7 +566,7 @@ data class TradeFormState(
     aiAutofillWarnings = aiAutofillWarnings,
     aiAutofillCvdShown = aiAutofillCvdShown,
     pendingTimestampConflicts = pendingTimestampConflicts,
-    liquiditySnapshotDraft = liquiditySnapshotDraft,
+    liquiditySnapshotDrafts = liquiditySnapshotDrafts,
     liquidityAutofillWarnings = liquidityAutofillWarnings,
     liquidityReferenceLastPriceText = liquidityReferenceLastPrice?.let { OrderFlowNumberParser.formatRawEditable(it) }?.ifEmpty { null },
   )
@@ -827,7 +829,7 @@ data class TradeFormState(
       aiAutofillWarnings = dto.aiAutofillWarnings,
       aiAutofillCvdShown = dto.aiAutofillCvdShown,
       pendingTimestampConflicts = dto.pendingTimestampConflicts,
-      liquiditySnapshotDraft = dto.liquiditySnapshotDraft,
+      liquiditySnapshotDrafts = dto.liquiditySnapshotDrafts,
       liquidityAutofillWarnings = dto.liquidityAutofillWarnings,
       liquidityReferenceLastPrice = OrderFlowNumberParser.parseDecimal(dto.liquidityReferenceLastPriceText),
     )
@@ -968,7 +970,7 @@ data class TradeOrderFlowSectionState(
   val pendingTimestampConflicts: List<AutofillTimestampCollision> = emptyList(),
   val isReadingLiquidityChart: Boolean = false,
   val liquidityAutofillError: FootprintAutofillErrorKind? = null,
-  val liquiditySnapshotDraft: String? = null,
+  val liquiditySnapshotDrafts: List<LiquiditySnapshotDraft> = emptyList(),
   val liquidityAutofillWarnings: List<String> = emptyList(),
   val liquidityReferenceLastPrice: BigDecimal? = null,
 )
@@ -2517,39 +2519,68 @@ class TradeViewModel(
         orderFlowValues = remainingObs,
         aiDraftOrderFlowKeys = state.aiDraftOrderFlowKeys - bookmapDraftKeys,
         liquidityAutofillWarnings = emptyList(),
-        liquiditySnapshotDraft = null,
+        liquiditySnapshotDrafts = emptyList(),
         liquidityReferenceLastPrice = null,
       )
     }
   }
 
-  fun appendLiquiditySnapshot() {
+  fun acceptLiquiditySnapshot(draftId: String) {
     updateForm { state ->
-      val snapshot = state.liquiditySnapshotDraft?.trim()?.ifEmpty { null }
+      val draft = state.liquiditySnapshotDrafts.firstOrNull { it.id == draftId }
+        ?: return@updateForm state
+      val now = System.currentTimeMillis()
+      val nextSortOrder = (state.flowItems
+        .filter { it.itemType == TradeFlowItemType.LIQUIDITY_SNAPSHOT }
+        .maxOfOrNull { it.sortOrder } ?: -1) + 1
+      val savedItem = TradeFlowItem.fromLiquiditySnapshot(
+        snapshot = draft.snapshot,
+        tradeId = state.editingTradeId.orEmpty(),
+        sortOrder = nextSortOrder,
+        source = TradeFlowSource.AI_ACCEPTED,
+        updatedAt = now,
+      )
+      state.copy(
+        flowItems = state.flowItems + savedItem,
+        liquiditySnapshotDrafts = state.liquiditySnapshotDrafts.filterNot { it.id == draftId },
+      )
+    }
+  }
+
+  fun appendLiquiditySnapshotToNotes(draftId: String) {
+    updateForm { state ->
+      val draft = state.liquiditySnapshotDrafts.firstOrNull { it.id == draftId }
+        ?: return@updateForm state
+      val snapshotLines = draft.snapshot.toNotesLines().trim().ifEmpty { null }
         ?: return@updateForm state
       val key = OrderFlowFieldCatalog.KEY_LIQUIDITY_NOTES
       val current = state.orderFlowValues[key] ?: OrderFlowInputValue()
       val existingText = current.textValue
       val combined = if (existingText.isBlank()) {
-        snapshot
+        snapshotLines
       } else {
-        "${existingText.trimEnd()}\n\n$snapshot"
+        "${existingText.trimEnd()}\n\n$snapshotLines"
       }
       val nextMap = state.orderFlowValues.toMutableMap()
       nextMap[key] = current.copy(
         textValue = combined,
         source = ObservationSource.USER,
       )
+      state.copy(orderFlowValues = nextMap)
+    }
+  }
+
+  fun dismissLiquiditySnapshot(draftId: String) {
+    updateForm { state ->
       state.copy(
-        orderFlowValues = nextMap,
-        liquiditySnapshotDraft = null,
+        liquiditySnapshotDrafts = state.liquiditySnapshotDrafts.filterNot { it.id == draftId },
       )
     }
   }
 
-  fun dismissLiquiditySnapshot() {
+  fun deleteLiquiditySnapshot(itemId: String) {
     updateForm { state ->
-      state.copy(liquiditySnapshotDraft = null)
+      state.copy(flowItems = state.flowItems.filterNot { it.id == itemId })
     }
   }
 
@@ -2906,6 +2937,12 @@ class TradeViewModel(
             }
           }
 
+          val nextSnapshotDrafts = if (mapped.snapshots.isNotEmpty()) {
+            mapped.snapshots.map { snapshot -> LiquiditySnapshotDraft(snapshot = snapshot) }
+          } else {
+            latest.liquiditySnapshotDrafts
+          }
+
           val updated = latest.copy(
             isReadingLiquidityChart = false,
             liquidityAutofillError = null,
@@ -2914,7 +2951,7 @@ class TradeViewModel(
             flowItems = baseFlow + newDraftItems,
             orderFlowValues = nextObs,
             aiDraftOrderFlowKeys = nextDraftKeys,
-            liquiditySnapshotDraft = mapped.snapshotBlock ?: latest.liquiditySnapshotDraft,
+            liquiditySnapshotDrafts = nextSnapshotDrafts,
             liquidityAutofillWarnings = mapped.warnings,
             liquidityReferenceLastPrice = mapped.referenceLastPrice ?: latest.liquidityReferenceLastPrice,
           )
