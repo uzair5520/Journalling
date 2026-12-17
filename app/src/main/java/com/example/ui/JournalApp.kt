@@ -260,6 +260,8 @@ fun JournalApp(
           snackbarHostState.showSnackbar(context.getString(R.string.of_fp_candle_limit_reached))
         TradeFeedback.LiquidityLevelLimitReached ->
           snackbarHostState.showSnackbar(context.getString(R.string.of_liq_limit_reached))
+        TradeFeedback.BookEventLimitReached ->
+          snackbarHostState.showSnackbar(context.getString(R.string.of_bm_event_limit_reached))
         is TradeFeedback.Deleted -> {
           val result = snackbarHostState.showSnackbar(
             message = context.getString(R.string.trade_deleted_message),

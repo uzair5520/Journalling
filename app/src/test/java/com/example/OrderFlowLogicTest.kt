@@ -23,7 +23,23 @@ class OrderFlowLogicTest {
   @Test
   fun builtInFields_haveUniqueKeysAndProperObservationKinds() {
     val fields = OrderFlowFieldCatalog.builtInFields
-    assertEquals(46, fields.size)
+    assertEquals(68, fields.size)
+
+    assertEquals("E", ObservationSection.BOOKMAP.letterCode)
+    assertEquals(ObservationKind.OBSERVED, ObservationSection.BOOKMAP.defaultKind)
+    assertEquals("F", ObservationSection.INTERPRETATION.letterCode)
+    assertEquals(ObservationKind.INTERPRETATION, ObservationSection.INTERPRETATION.defaultKind)
+    assertEquals(
+      listOf(
+        ObservationSection.FOOTPRINT,
+        ObservationSection.CVD,
+        ObservationSection.VOLUME_PROFILE,
+        ObservationSection.LIQUIDITY,
+        ObservationSection.BOOKMAP,
+        ObservationSection.INTERPRETATION,
+      ),
+      ObservationSection.entries,
+    )
 
     val uniqueKeys = fields.map { it.key }.toSet()
     assertEquals(fields.size, uniqueKeys.size)

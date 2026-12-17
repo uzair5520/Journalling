@@ -13,6 +13,7 @@ import com.example.data.local.PhotoStorageManager
 import com.example.data.remote.AutofillCvdShownDto
 import com.example.model.AssetClass
 import com.example.model.AutofillTimestampCollision
+import com.example.model.BookEventData
 import com.example.model.CvdPointData
 import com.example.model.CvdSeriesCalculator
 import com.example.model.FootprintAutofillMapper
@@ -22,8 +23,10 @@ import com.example.model.KARACHI_ZONE_ID
 import com.example.model.LiquidityAutofillMapper
 import com.example.model.LiquidityLevelData
 import com.example.model.LiquiditySnapshotDraft
+import com.example.model.LiquiditySnapshotHelpers
 import com.example.model.LiquiditySummary
 import com.example.model.LiquiditySummaryCalculator
+import com.example.model.MAX_BOOK_EVENTS_PER_TRADE
 import com.example.model.MAX_FOOTPRINT_CANDLES_PER_TRADE
 import com.example.model.MAX_LIQUIDITY_LEVELS_PER_TRADE
 import com.example.model.MAX_TRADE_PHOTOS_PER_CATEGORY
@@ -99,6 +102,7 @@ sealed interface TradeFeedback {
   data object TradePhotoSaveError : TradeFeedback
   data object FootprintCandleLimitReached : TradeFeedback
   data object LiquidityLevelLimitReached : TradeFeedback
+  data object BookEventLimitReached : TradeFeedback
 }
 
 enum class FootprintAutofillErrorKind {
@@ -441,6 +445,11 @@ data class TradeFormState(
     flowItems = flowItems,
     tradeDateMillis = tradeDateMillis,
     entryTimeMillis = entryTimeMillis,
+    exitTimeMillis = exitTimeMillis,
+    bookmapDomPhotos = photos.filter {
+      !it.isDeleted &&
+        (it.category == TradePhotoCategory.BOOKMAP || it.category == TradePhotoCategory.DOM)
+    },
     isCvdEntryOverridden = isCvdEntryOverridden,
     isCvdExitOverridden = isCvdExitOverridden,
     isCvdDirectionOverridden = isCvdDirectionOverridden,
@@ -959,6 +968,8 @@ data class TradeOrderFlowSectionState(
   val flowItems: List<TradeFlowItem> = emptyList(),
   val tradeDateMillis: Long = 0L,
   val entryTimeMillis: Long? = null,
+  val exitTimeMillis: Long? = null,
+  val bookmapDomPhotos: List<TradePhoto> = emptyList(),
   val isCvdEntryOverridden: Boolean = false,
   val isCvdExitOverridden: Boolean = false,
   val isCvdDirectionOverridden: Boolean = false,
@@ -1631,6 +1642,57 @@ class TradeViewModel(
   }
 
   fun deleteLiquidityLevel(itemId: String) {
+    updateForm { state ->
+      state.copy(flowItems = state.flowItems.filterNot { it.id == itemId })
+    }
+  }
+
+  fun saveBookEvent(editingItemId: String?, event: BookEventData) {
+    val current = _formState.value
+    val activeEvents = current.flowItems.filter {
+      !it.isDeleted && it.itemType == TradeFlowItemType.BOOK_EVENT
+    }
+    if (editingItemId == null && activeEvents.size >= MAX_BOOK_EVENTS_PER_TRADE) {
+      viewModelScope.launch { _feedback.send(TradeFeedback.BookEventLimitReached) }
+      return
+    }
+
+    updateForm { state ->
+      val now = System.currentTimeMillis()
+      val tradeId = state.editingTradeId.orEmpty()
+      val existing = editingItemId?.let { id -> state.flowItems.firstOrNull { it.id == id } }
+      val nextSortOrder = (state.flowItems
+        .filter { it.itemType == TradeFlowItemType.BOOK_EVENT }
+        .maxOfOrNull { it.sortOrder } ?: -1) + 1
+      val updatedList = if (existing != null) {
+        state.flowItems.map { item ->
+          if (item.id == existing.id) {
+            TradeFlowItem.fromBookEvent(
+              event = event,
+              id = existing.id,
+              tradeId = tradeId,
+              sortOrder = existing.sortOrder,
+              source = TradeFlowSource.USER,
+              updatedAt = maxOf(now, existing.updatedAt + 1L),
+            )
+          } else {
+            item
+          }
+        }
+      } else {
+        state.flowItems + TradeFlowItem.fromBookEvent(
+          event = event,
+          tradeId = tradeId,
+          sortOrder = nextSortOrder,
+          source = TradeFlowSource.USER,
+          updatedAt = now,
+        )
+      }
+      state.copy(flowItems = updatedList)
+    }
+  }
+
+  fun deleteBookEvent(itemId: String) {
     updateForm { state ->
       state.copy(flowItems = state.flowItems.filterNot { it.id == itemId })
     }
@@ -2553,7 +2615,11 @@ class TradeViewModel(
         ?: return@updateForm state
       val snapshotLines = draft.snapshot.toNotesLines().trim().ifEmpty { null }
         ?: return@updateForm state
-      val key = OrderFlowFieldCatalog.KEY_LIQUIDITY_NOTES
+      val key = if (LiquiditySnapshotHelpers.isBookmapChartType(draft.snapshot.chartType)) {
+        OrderFlowFieldCatalog.KEY_BOOKMAP_NOTES
+      } else {
+        OrderFlowFieldCatalog.KEY_LIQUIDITY_NOTES
+      }
       val current = state.orderFlowValues[key] ?: OrderFlowInputValue()
       val existingText = current.textValue
       val combined = if (existingText.isBlank()) {

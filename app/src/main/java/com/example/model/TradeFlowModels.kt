@@ -12,6 +12,7 @@ import java.util.UUID
 
 const val MAX_FOOTPRINT_CANDLES_PER_TRADE = 40
 const val MAX_LIQUIDITY_LEVELS_PER_TRADE = 40
+const val MAX_BOOK_EVENTS_PER_TRADE = 60
 const val DEFAULT_CHART_TIMEZONE = KARACHI_ZONE_ID
 const val CVD_VISIBLE_WINDOW_NOTE =
   "CoinGlass CVD depends on the chart's visible window, so values from different screenshots may not match."
@@ -32,6 +33,7 @@ enum class TradeFlowItemType {
   CVD_POINT,
   LIQUIDITY_LEVEL,
   LIQUIDITY_SNAPSHOT,
+  BOOK_EVENT,
   ;
 
   companion object {
@@ -190,10 +192,55 @@ enum class LiquidityStatus(
   PULLED(R.string.of_liq_status_pulled),
   HELD(R.string.of_liq_status_held),
   TARGET_HIT(R.string.of_liq_status_target_hit),
+  SPOOF_SUSPECTED(R.string.of_liq_status_spoof_suspected),
+  ICEBERG(R.string.of_liq_status_iceberg),
   ;
 
   companion object {
+    val RESTING_WALL_STATUSES: List<LiquidityStatus> = listOf(
+      HELD,
+      PULLED,
+      ABSORBED,
+      SPOOF_SUSPECTED,
+      ICEBERG,
+    )
+
     fun fromWire(value: String?): LiquidityStatus? =
+      entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
+  }
+}
+
+enum class BookEventType(
+  @StringRes val labelRes: Int,
+) {
+  WALL_PLACED(R.string.of_bm_event_wall_placed),
+  WALL_PULLED(R.string.of_bm_event_wall_pulled),
+  WALL_HIT(R.string.of_bm_event_wall_hit),
+  WALL_ABSORBED(R.string.of_bm_event_wall_absorbed),
+  ICEBERG(R.string.of_bm_event_iceberg),
+  SPOOF_SUSPECTED(R.string.of_bm_event_spoof_suspected),
+  LARGE_BUY_ORDER(R.string.of_bm_event_large_buy_order),
+  LARGE_SELL_ORDER(R.string.of_bm_event_large_sell_order),
+  STOP_RUN(R.string.of_bm_event_stop_run),
+  LIQUIDITY_VACUUM(R.string.of_bm_event_liquidity_vacuum),
+  OTHER(R.string.of_bm_event_other),
+  ;
+
+  companion object {
+    fun fromWire(value: String?): BookEventType? =
+      entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
+  }
+}
+
+enum class BookEventSide(
+  @StringRes val labelRes: Int,
+) {
+  BUY(R.string.of_bm_side_buy),
+  SELL(R.string.of_bm_side_sell),
+  ;
+
+  companion object {
+    fun fromWire(value: String?): BookEventSide? =
       entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
   }
 }
@@ -435,6 +482,8 @@ data class LiquidityLevelData(
   val liqSide: String? = null,
   val origin: String? = null,
   val notes: String? = null,
+  val age: String? = null,
+  val pulledBeforeTouch: Boolean? = null,
 ) {
   fun normalizedBounds(): Pair<BigDecimal, BigDecimal>? {
     val from = priceFrom
@@ -462,6 +511,16 @@ data class LiquidityLevelData(
     }
   }
 
+  fun resolvedWallSide(): String? {
+    val explicit = wallSide?.trim()?.uppercase()?.ifEmpty { null }
+    if (explicit == "BID" || explicit == "ASK") return explicit
+    return when (side) {
+      LiquiditySide.BUY_SIDE -> "BID"
+      LiquiditySide.SELL_SIDE -> "ASK"
+      null -> null
+    }
+  }
+
   fun hasAnyData(): Boolean =
     side != null ||
       levelType != null ||
@@ -476,7 +535,92 @@ data class LiquidityLevelData(
       !wallSide.isNullOrBlank() ||
       !liqSide.isNullOrBlank() ||
       !origin.isNullOrBlank() ||
-      !notes.isNullOrBlank()
+      !notes.isNullOrBlank() ||
+      !age.isNullOrBlank() ||
+      pulledBeforeTouch != null
+}
+
+@Immutable
+data class BookEventData(
+  val timeMillis: Long? = null,
+  val eventType: BookEventType? = null,
+  val side: BookEventSide? = null,
+  val price: BigDecimal? = null,
+  val size: BigDecimal? = null,
+  val sizeUnit: LiquiditySizeUnit? = null,
+  val note: String? = null,
+) {
+  fun hasAnyData(): Boolean =
+    timeMillis != null ||
+      eventType != null ||
+      side != null ||
+      price != null ||
+      size != null ||
+      sizeUnit != null ||
+      !note.isNullOrBlank()
+}
+
+sealed interface BookEventTimelineEntry {
+  @Immutable
+  data class Event(
+    val item: TradeFlowItem,
+    val data: BookEventData,
+  ) : BookEventTimelineEntry
+
+  @Immutable
+  data class TradeMarker(
+    val isEntry: Boolean,
+    val timeMillis: Long,
+  ) : BookEventTimelineEntry
+}
+
+object BookEventTimelineBuilder {
+  fun buildEntries(
+    events: List<Pair<TradeFlowItem, BookEventData>>,
+    entryTimeMillis: Long?,
+    exitTimeMillis: Long?,
+  ): List<BookEventTimelineEntry> {
+    if (events.isEmpty() && entryTimeMillis == null && exitTimeMillis == null) {
+      return emptyList()
+    }
+    data class Keyed(
+      val timeKey: Long,
+      val priority: Int,
+      val order: Int,
+      val entry: BookEventTimelineEntry,
+    )
+
+    val combined = mutableListOf<Keyed>()
+    var seq = 0
+    events.forEach { (item, data) ->
+      combined += Keyed(
+        timeKey = data.timeMillis ?: Long.MAX_VALUE,
+        priority = 1,
+        order = seq++,
+        entry = BookEventTimelineEntry.Event(item = item, data = data),
+      )
+    }
+    if (entryTimeMillis != null) {
+      combined += Keyed(
+        timeKey = entryTimeMillis,
+        priority = 0,
+        order = seq++,
+        entry = BookEventTimelineEntry.TradeMarker(isEntry = true, timeMillis = entryTimeMillis),
+      )
+    }
+    if (exitTimeMillis != null) {
+      combined += Keyed(
+        timeKey = exitTimeMillis,
+        priority = 2,
+        order = seq++,
+        entry = BookEventTimelineEntry.TradeMarker(isEntry = false, timeMillis = exitTimeMillis),
+      )
+    }
+
+    return combined
+      .sortedWith(compareBy<Keyed>({ it.timeKey }, { it.priority }, { it.order }))
+      .map { it.entry }
+  }
 }
 
 @Immutable
@@ -593,6 +737,15 @@ object LiquiditySnapshotHelpers {
     }
   }
 
+  fun isBookmapChartType(raw: String?): Boolean {
+    val normalized = raw?.trim()?.uppercase()?.replace('-', '_')?.replace(' ', '_') ?: return false
+    return normalized == "ORDERBOOK_HEATMAP" ||
+      normalized == "ORDER_BOOK_HEATMAP" ||
+      normalized == "BOOKMAP" ||
+      normalized == "LARGE_ORDERS" ||
+      normalized == "DOM"
+  }
+
   fun formatChartTypeLabel(raw: String?): String? {
     val clean = raw?.trim()?.ifEmpty { null } ?: return null
     return when (clean.uppercase().replace('-', '_').replace(' ', '_')) {
@@ -631,6 +784,9 @@ data class TradeFlowItem(
 
   fun asLiquiditySnapshotOrNull(): LiquiditySnapshotData? =
     if (itemType == TradeFlowItemType.LIQUIDITY_SNAPSHOT) LiquiditySnapshotCodec.decode(dataJson) else null
+
+  fun asBookEventOrNull(): BookEventData? =
+    if (itemType == TradeFlowItemType.BOOK_EVENT) BookEventCodec.decode(dataJson) else null
 
   companion object {
     fun fromFootprintCandle(
@@ -709,6 +865,25 @@ data class TradeFlowItem(
       isDeleted = isDeleted,
     )
 
+    fun fromBookEvent(
+      event: BookEventData,
+      id: String = UUID.randomUUID().toString(),
+      tradeId: String = "",
+      sortOrder: Int = 0,
+      source: TradeFlowSource = TradeFlowSource.USER,
+      updatedAt: Long = System.currentTimeMillis(),
+      isDeleted: Boolean = false,
+    ): TradeFlowItem = TradeFlowItem(
+      id = id,
+      tradeId = tradeId,
+      itemType = TradeFlowItemType.BOOK_EVENT,
+      sortOrder = sortOrder,
+      dataJson = BookEventCodec.encode(event),
+      source = source,
+      updatedAt = updatedAt,
+      isDeleted = isDeleted,
+    )
+
     fun sortFootprintCandles(items: List<TradeFlowItem>): List<Pair<TradeFlowItem, FootprintCandleData>> =
       items
         .asSequence()
@@ -770,6 +945,21 @@ data class TradeFlowItem(
         .map { it to LiquiditySnapshotCodec.decode(it.dataJson) }
         .sortedWith(
           compareBy<Pair<TradeFlowItem, LiquiditySnapshotData>>(
+            { it.first.sortOrder },
+            { it.first.updatedAt },
+            { it.first.id },
+          ),
+        )
+        .toList()
+
+    fun sortBookEvents(items: List<TradeFlowItem>): List<Pair<TradeFlowItem, BookEventData>> =
+      items
+        .asSequence()
+        .filter { !it.isDeleted && it.itemType == TradeFlowItemType.BOOK_EVENT }
+        .map { it to BookEventCodec.decode(it.dataJson) }
+        .sortedWith(
+          compareBy<Pair<TradeFlowItem, BookEventData>>(
+            { it.second.timeMillis ?: Long.MAX_VALUE },
             { it.first.sortOrder },
             { it.first.updatedAt },
             { it.first.id },
@@ -1178,6 +1368,8 @@ object LiquidityLevelCodec {
     "liq_side",
     "origin",
     "notes",
+    "age",
+    "pulled_before_touch",
   )
 
   fun encode(level: LiquidityLevelData): String {
@@ -1198,6 +1390,8 @@ object LiquidityLevelCodec {
       level.liqSide?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("liq_side").value(it) }
       level.origin?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("origin").value(it) }
       level.notes?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("notes").value(it) }
+      level.age?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("age").value(it) }
+      level.pulledBeforeTouch?.let { writer.name("pulled_before_touch").value(it) }
       writer.endObject()
     }
     return buffer.readUtf8()
@@ -1220,6 +1414,8 @@ object LiquidityLevelCodec {
       var liqSide: String? = null
       var origin: String? = null
       var notes: String? = null
+      var age: String? = null
+      var pulledBeforeTouch: Boolean? = null
 
       JsonReader.of(Buffer().writeUtf8(raw)).use { reader ->
         if (reader.peek() != JsonReader.Token.BEGIN_OBJECT) return LiquidityLevelData()
@@ -1240,6 +1436,8 @@ object LiquidityLevelCodec {
             11 -> liqSide = reader.readNullableNonBlankString()
             12 -> origin = reader.readNullableNonBlankString()
             13 -> notes = reader.readNullableNonBlankString()
+            14 -> age = reader.readNullableNonBlankString()
+            15 -> pulledBeforeTouch = reader.readNullableBoolean()
             else -> {
               reader.skipName()
               reader.skipValue()
@@ -1264,8 +1462,82 @@ object LiquidityLevelCodec {
         liqSide = liqSide,
         origin = origin,
         notes = notes,
+        age = age,
+        pulledBeforeTouch = pulledBeforeTouch,
       )
     }.getOrDefault(LiquidityLevelData())
+  }
+}
+
+object BookEventCodec {
+  private val options = JsonReader.Options.of(
+    "time_millis",
+    "event_type",
+    "side",
+    "price",
+    "size",
+    "size_unit",
+    "note",
+  )
+
+  fun encode(event: BookEventData): String {
+    val buffer = Buffer()
+    JsonWriter.of(buffer).use { writer ->
+      writer.beginObject()
+      event.timeMillis?.let { writer.name("time_millis").value(it) }
+      event.eventType?.let { writer.name("event_type").value(it.name) }
+      event.side?.let { writer.name("side").value(it.name) }
+      event.price?.let { writer.name("price").jsonValue(cleanPlainString(it)) }
+      event.size?.let { writer.name("size").jsonValue(cleanPlainString(it)) }
+      event.sizeUnit?.let { writer.name("size_unit").value(it.name) }
+      event.note?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("note").value(it) }
+      writer.endObject()
+    }
+    return buffer.readUtf8()
+  }
+
+  fun decode(raw: String?): BookEventData {
+    if (raw.isNullOrBlank()) return BookEventData()
+    return runCatching {
+      var timeMillis: Long? = null
+      var eventType: BookEventType? = null
+      var side: BookEventSide? = null
+      var price: BigDecimal? = null
+      var size: BigDecimal? = null
+      var sizeUnit: LiquiditySizeUnit? = null
+      var note: String? = null
+
+      JsonReader.of(Buffer().writeUtf8(raw)).use { reader ->
+        if (reader.peek() != JsonReader.Token.BEGIN_OBJECT) return BookEventData()
+        reader.beginObject()
+        while (reader.hasNext()) {
+          when (reader.selectName(options)) {
+            0 -> timeMillis = reader.readNullableLong()
+            1 -> eventType = BookEventType.fromWire(reader.readNullableNonBlankString())
+            2 -> side = BookEventSide.fromWire(reader.readNullableNonBlankString())
+            3 -> price = reader.readNullableBigDecimal()
+            4 -> size = reader.readNullableBigDecimal()
+            5 -> sizeUnit = LiquiditySizeUnit.fromWire(reader.readNullableNonBlankString())
+            6 -> note = reader.readNullableNonBlankString()
+            else -> {
+              reader.skipName()
+              reader.skipValue()
+            }
+          }
+        }
+        reader.endObject()
+      }
+
+      BookEventData(
+        timeMillis = timeMillis,
+        eventType = eventType,
+        side = side,
+        price = price,
+        size = size,
+        sizeUnit = sizeUnit,
+        note = note,
+      )
+    }.getOrDefault(BookEventData())
   }
 }
 

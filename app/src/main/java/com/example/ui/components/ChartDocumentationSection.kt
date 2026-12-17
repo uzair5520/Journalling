@@ -797,11 +797,11 @@ private fun TradePhotoItemCard(
 }
 
 @Composable
-private fun ZoomableTradePhotoDialog(
+internal fun ZoomableTradePhotoDialog(
   photo: TradePhoto,
   onDismiss: () -> Unit,
-  onReplace: () -> Unit,
-  onDelete: () -> Unit,
+  onReplace: (() -> Unit)? = null,
+  onDelete: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val imageRequest = remember(photo.filePath, photo.updatedAt, context) {
@@ -968,38 +968,44 @@ private fun ZoomableTradePhotoDialog(
               style = MaterialTheme.typography.labelSmall,
               color = Color.White.copy(alpha = 0.7f),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              TextButton(
-                onClick = onReplace,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.SwapHoriz,
-                  contentDescription = null,
-                  tint = Color.White,
-                  modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                  text = stringResource(R.string.trade_photo_replace_button),
-                  color = Color.White,
-                )
-              }
-              TextButton(
-                onClick = onDelete,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.DeleteOutline,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.errorContainer,
-                  modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                  text = stringResource(R.string.action_delete),
-                  color = MaterialTheme.colorScheme.errorContainer,
-                )
+            if (onReplace != null || onDelete != null) {
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onReplace != null) {
+                  TextButton(
+                    onClick = onReplace,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Outlined.SwapHoriz,
+                      contentDescription = null,
+                      tint = Color.White,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                      text = stringResource(R.string.trade_photo_replace_button),
+                      color = Color.White,
+                    )
+                  }
+                }
+                if (onDelete != null) {
+                  TextButton(
+                    onClick = onDelete,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Outlined.DeleteOutline,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.errorContainer,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                      text = stringResource(R.string.action_delete),
+                      color = MaterialTheme.colorScheme.errorContainer,
+                    )
+                  }
+                }
               }
             }
           }

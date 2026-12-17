@@ -194,6 +194,16 @@ fun LiquiditySection(
       def.key.startsWith("pack_cg_") || def.key.startsWith("pack_bm_")
     }
   }
+  val visibleDerivativesFields = remember(derivativesFields, valuesByKey, aiDraftOrderFlowKeys) {
+    derivativesFields.filter { def ->
+      if (def.key.startsWith("pack_bm_")) {
+        !(valuesByKey[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType) ||
+          def.key in aiDraftOrderFlowKeys
+      } else {
+        true
+      }
+    }
+  }
 
   var showLevelDialog by rememberSaveable { mutableStateOf(false) }
   var editingLevelItemId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -492,9 +502,9 @@ fun LiquiditySection(
     }
   }
 
-  // 9. Collapsed-by-default "Derivatives context" expandable group (CoinGlass & Bookmap fields)
-  val derivativesFilledCount = remember(derivativesFields, valuesByKey, aiDraftOrderFlowKeys) {
-    derivativesFields.count { def ->
+  // 9. Collapsed-by-default "Derivatives context" expandable group (CoinGlass & non-empty Bookmap pack fields)
+  val derivativesFilledCount = remember(visibleDerivativesFields, valuesByKey, aiDraftOrderFlowKeys) {
+    visibleDerivativesFields.count { def ->
       def.key !in aiDraftOrderFlowKeys &&
         !(valuesByKey[def.key] ?: OrderFlowInputValue()).isEmptyFor(def.valueType)
     }
@@ -532,7 +542,7 @@ fun LiquiditySection(
             color = MaterialTheme.colorScheme.onSurface,
           )
           Text(
-            text = stringResource(R.string.of_liq_derivatives_context_subtitle),
+            text = stringResource(R.string.of_liq_derivatives_context_subtitle, visibleDerivativesFields.size),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -567,7 +577,7 @@ fun LiquiditySection(
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-          if (derivativesFields.isEmpty()) {
+          if (visibleDerivativesFields.isEmpty()) {
             Text(
               text = stringResource(R.string.of_liq_derivatives_empty),
               style = MaterialTheme.typography.bodySmall,
@@ -586,7 +596,7 @@ fun LiquiditySection(
               Text(text = stringResource(R.string.order_flow_add_custom_field))
             }
           } else {
-            derivativesFields.forEachIndexed { index, custom ->
+            visibleDerivativesFields.forEachIndexed { index, custom ->
               val currentValue = valuesByKey[custom.key] ?: OrderFlowInputValue()
               val badgeText = when {
                 custom.key.startsWith("pack_cg_") -> stringResource(R.string.order_flow_badge_coinglass)
@@ -598,7 +608,7 @@ fun LiquiditySection(
                   fieldDef = custom,
                   badgeText = badgeText,
                   canMoveUp = index > 0,
-                  canMoveDown = index < derivativesFields.lastIndex,
+                  canMoveDown = index < visibleDerivativesFields.lastIndex,
                   currentValue = currentValue,
                   resetKey = formResetKey,
                   onTextChange = { text -> onFieldTextChange(custom.key, text) },
@@ -853,7 +863,7 @@ private fun LiquidityAiDraftsBanner(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LiquiditySnapshotCard(
+internal fun LiquiditySnapshotCard(
   snapshot: LiquiditySnapshotData,
   isDraft: Boolean,
   cardTestTag: String,
@@ -1959,7 +1969,13 @@ private fun LiquidityLevelRowCard(
         )
       }
 
-      val hasBadges = sizeText != null || level.status != null || level.intensity != null || level.role != null
+      val cleanAge = level.age?.trim()?.takeIf { it.isNotEmpty() }
+      val hasBadges = sizeText != null ||
+        cleanAge != null ||
+        level.status != null ||
+        level.pulledBeforeTouch == true ||
+        level.intensity != null ||
+        level.role != null
       if (hasBadges) {
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1968,8 +1984,14 @@ private fun LiquidityLevelRowCard(
           if (sizeText != null) {
             LevelTagChip(text = sizeText)
           }
+          if (cleanAge != null) {
+            LevelTagChip(text = cleanAge)
+          }
           level.status?.let {
             LevelTagChip(text = stringResource(it.labelRes))
+          }
+          if (level.pulledBeforeTouch == true) {
+            LevelTagChip(text = stringResource(R.string.of_bm_pulled_before_touch_tag))
           }
           level.intensity?.let {
             LevelTagChip(text = stringResource(it.labelRes))
@@ -2281,21 +2303,30 @@ private fun ReviewLiquidityDraftsSheet(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun AddEditLiquidityLevelDialog(
+internal fun AddEditLiquidityLevelDialog(
   editingItemId: String?,
   initialLevel: LiquidityLevelData,
   isEditingAiDraft: Boolean,
   chartTimezone: String,
   tradeDateMillis: Long,
   entryTimeMillis: Long?,
+  wallFocusMode: Boolean = false,
   onDismiss: () -> Unit,
   onSave: (LiquidityLevelData) -> Unit,
   onDelete: (() -> Unit)?,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-  var sideName by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.side?.name) }
-  var levelType by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.levelType) }
+  var sideName by rememberSaveable(editingItemId, wallFocusMode) {
+    val defaultSide = initialLevel.side
+      ?: if (wallFocusMode) LiquiditySide.BUY_SIDE else null
+    mutableStateOf(defaultSide?.name)
+  }
+  var levelType by rememberSaveable(editingItemId, wallFocusMode) {
+    mutableStateOf(
+      if (wallFocusMode) LiquidityLevelType.RESTING_WALL else initialLevel.levelType,
+    )
+  }
   var priceFromText by rememberSaveable(editingItemId) {
     mutableStateOf(OrderFlowNumberParser.formatRawEditable(initialLevel.priceFrom))
   }
@@ -2306,8 +2337,12 @@ private fun AddEditLiquidityLevelDialog(
     mutableStateOf(OrderFlowNumberParser.formatRawEditable(initialLevel.size))
   }
   var sizeUnit by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.sizeUnit) }
+  var ageText by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.age.orEmpty()) }
   var intensity by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.intensity) }
   var status by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.status) }
+  var pulledBeforeTouch by rememberSaveable(editingItemId) {
+    mutableStateOf(initialLevel.pulledBeforeTouch)
+  }
   var role by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.role) }
   var timeMillis by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.timeMillis) }
   var notes by rememberSaveable(editingItemId) { mutableStateOf(initialLevel.notes.orEmpty()) }
@@ -2343,7 +2378,12 @@ private fun AddEditLiquidityLevelDialog(
       ) {
         Text(
           text = stringResource(
-            if (editingItemId == null) R.string.of_liq_sheet_add_title else R.string.of_liq_sheet_edit_title,
+            when {
+              wallFocusMode && editingItemId == null -> R.string.of_bm_add_wall_title
+              wallFocusMode -> R.string.of_bm_edit_wall_title
+              editingItemId == null -> R.string.of_liq_sheet_add_title
+              else -> R.string.of_liq_sheet_edit_title
+            },
           ),
           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
           color = MaterialTheme.colorScheme.onSurface,
@@ -2389,13 +2429,20 @@ private fun AddEditLiquidityLevelDialog(
         }
       }
 
-      // Side selector (Buy-side / Sell-side / Other)
-      val sideOptions = remember {
-        listOf<Pair<LiquiditySide?, Int>>(
-          LiquiditySide.BUY_SIDE to LiquiditySide.BUY_SIDE.labelRes,
-          LiquiditySide.SELL_SIDE to LiquiditySide.SELL_SIDE.labelRes,
-          null to R.string.of_liq_side_unspecified,
-        )
+      // Side selector (Bid/Ask when wallFocusMode, else Buy-side / Sell-side / Other)
+      val sideOptions = remember(wallFocusMode) {
+        if (wallFocusMode) {
+          listOf<Pair<LiquiditySide?, Int>>(
+            LiquiditySide.BUY_SIDE to R.string.of_liq_wall_side_bid,
+            LiquiditySide.SELL_SIDE to R.string.of_liq_wall_side_ask,
+          )
+        } else {
+          listOf<Pair<LiquiditySide?, Int>>(
+            LiquiditySide.BUY_SIDE to LiquiditySide.BUY_SIDE.labelRes,
+            LiquiditySide.SELL_SIDE to LiquiditySide.SELL_SIDE.labelRes,
+            null to R.string.of_liq_side_unspecified,
+          )
+        }
       }
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -2431,28 +2478,30 @@ private fun AddEditLiquidityLevelDialog(
         }
       }
 
-      // Level Type chips
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = stringResource(R.string.of_liq_type_label),
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          LiquidityLevelType.entries.forEach { option ->
-            val selected = levelType == option
-            FilterChip(
-              selected = selected,
-              onClick = {
-                levelType = if (selected) null else option
-                showMissingRequiredError = false
-              },
-              label = { Text(text = stringResource(option.labelRes)) },
-              modifier = Modifier.testTag("of_liq_type_${option.name.lowercase()}"),
-            )
+      // Level Type chips (omitted when adding/editing specifically from Resting orders in Section E)
+      if (!wallFocusMode) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = stringResource(R.string.of_liq_type_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            LiquidityLevelType.entries.forEach { option ->
+              val selected = levelType == option
+              FilterChip(
+                selected = selected,
+                onClick = {
+                  levelType = if (selected) null else option
+                  showMissingRequiredError = false
+                },
+                label = { Text(text = stringResource(option.labelRes)) },
+                modifier = Modifier.testTag("of_liq_type_${option.name.lowercase()}"),
+              )
+            }
           }
         }
       }
@@ -2556,7 +2605,29 @@ private fun AddEditLiquidityLevelDialog(
         }
       }
 
+      val isRestingWall = wallFocusMode || levelType == LiquidityLevelType.RESTING_WALL
+      if (isRestingWall) {
+        OutlinedTextField(
+          value = ageText,
+          onValueChange = { ageText = it },
+          label = { Text(text = stringResource(R.string.of_liq_age)) },
+          placeholder = { Text(text = stringResource(R.string.of_liq_age_hint)) },
+          singleLine = true,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("of_liq_age_input"),
+        )
+      }
+
       // Status
+      val statusOptions = remember(wallFocusMode, status) {
+        if (wallFocusMode) {
+          val base = LiquidityStatus.RESTING_WALL_STATUSES
+          if (status != null && status !in base) base + status!! else base
+        } else {
+          LiquidityStatus.entries
+        }
+      }
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
           text = stringResource(R.string.of_liq_status),
@@ -2567,13 +2638,55 @@ private fun AddEditLiquidityLevelDialog(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          LiquidityStatus.entries.forEach { option ->
+          statusOptions.forEach { option ->
             val selected = status == option
             FilterChip(
               selected = selected,
               onClick = { status = if (selected) null else option },
               label = { Text(text = stringResource(option.labelRes)) },
+              modifier = Modifier.testTag("of_liq_status_${option.name.lowercase()}"),
             )
+          }
+        }
+      }
+
+      if (isRestingWall) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = stringResource(R.string.of_liq_pulled_before_touch),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          val pulledOptions = remember {
+            listOf<Pair<Boolean?, Int>>(
+              null to R.string.order_flow_bool_unset,
+              true to R.string.order_flow_bool_yes,
+              false to R.string.order_flow_bool_no,
+            )
+          }
+          SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("of_liq_pulled_before_touch_selector"),
+          ) {
+            pulledOptions.forEachIndexed { index, (option, labelRes) ->
+              SegmentedButton(
+                selected = pulledBeforeTouch == option,
+                onClick = { pulledBeforeTouch = option },
+                shape = SegmentedButtonDefaults.itemShape(
+                  index = index,
+                  count = pulledOptions.size,
+                ),
+                label = {
+                  Text(
+                    text = stringResource(labelRes),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                },
+              )
+            }
           }
         }
       }
@@ -2704,6 +2817,15 @@ private fun AddEditLiquidityLevelDialog(
               showMissingRequiredError = true
               return@Button
             }
+            val resolvedWallSide = if (levelType == LiquidityLevelType.RESTING_WALL) {
+              when (side) {
+                LiquiditySide.BUY_SIDE -> "BID"
+                LiquiditySide.SELL_SIDE -> "ASK"
+                null -> initialLevel.wallSide
+              }
+            } else {
+              initialLevel.wallSide
+            }
             val level = LiquidityLevelData(
               side = side,
               levelType = levelType,
@@ -2711,11 +2833,13 @@ private fun AddEditLiquidityLevelDialog(
               priceTo = parsedTo,
               size = (sizeParse as? OrderFlowNumberParser.ParseResult.Valid)?.value,
               sizeUnit = sizeUnit,
+              age = ageText.trim().ifEmpty { null },
               intensity = intensity,
               status = status,
+              pulledBeforeTouch = pulledBeforeTouch,
               timeMillis = timeMillis,
               role = role,
-              wallSide = initialLevel.wallSide,
+              wallSide = resolvedWallSide,
               liqSide = initialLevel.liqSide,
               origin = initialLevel.origin,
               notes = notes.trim().ifEmpty { null },
@@ -2749,7 +2873,7 @@ private fun AddEditLiquidityLevelDialog(
   }
 }
 
-private fun formatLiquidityPriceRange(level: LiquidityLevelData): String {
+internal fun formatLiquidityPriceRange(level: LiquidityLevelData): String {
   val bounds = level.normalizedBounds() ?: return TradeCalculator.MISSING_DISPLAY
   val low = TradeCalculator.formatAmount(bounds.first)
   return if (level.hasRange()) {

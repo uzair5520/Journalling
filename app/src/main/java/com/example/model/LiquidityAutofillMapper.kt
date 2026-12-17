@@ -144,6 +144,7 @@ object LiquidityAutofillMapper {
       liqSide = liqSide,
       origin = AI_LIQUIDITY_ORIGIN,
       notes = notes,
+      age = dto.age?.trim()?.ifEmpty { null },
     )
 
     if (candidate.priceFrom == null && candidate.size == null && candidate.notes == null) {

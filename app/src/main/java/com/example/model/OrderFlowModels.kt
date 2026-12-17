@@ -31,9 +31,14 @@ enum class ObservationSection(
     letterCode = "D",
     defaultKind = ObservationKind.OBSERVED,
   ),
+  BOOKMAP(
+    labelRes = R.string.order_flow_section_bookmap,
+    letterCode = "E",
+    defaultKind = ObservationKind.OBSERVED,
+  ),
   INTERPRETATION(
     labelRes = R.string.order_flow_section_interpretation,
-    letterCode = "E",
+    letterCode = "F",
     defaultKind = ObservationKind.INTERPRETATION,
   ),
   ;
@@ -183,6 +188,41 @@ object OrderFlowFieldCatalog {
   const val KEY_CVD_DIVERGENCE_PRICE_2 = "cvd_divergence_price_2"
   const val KEY_CVD_NOTES = "cvd_notes"
   const val KEY_LIQUIDITY_NOTES = "liquidity_notes"
+
+  const val KEY_BOOKMAP_SOURCE = "bookmap_source"
+  const val KEY_BOOKMAP_VENUE = "bookmap_venue"
+  const val KEY_BOOKMAP_WINDOW = "bookmap_window"
+  const val KEY_BOOKMAP_PRICE_AT_ENTRY = "bookmap_price_at_entry"
+  const val KEY_BOOKMAP_BID_DEPTH_1PCT = "bookmap_bid_depth_1pct"
+  const val KEY_BOOKMAP_ASK_DEPTH_1PCT = "bookmap_ask_depth_1pct"
+  const val KEY_BOOKMAP_BOOK_IMBALANCE_PCT = "bookmap_book_imbalance_pct"
+  const val KEY_BOOKMAP_LARGEST_BID_WALL = "bookmap_largest_bid_wall"
+  const val KEY_BOOKMAP_LARGEST_ASK_WALL = "bookmap_largest_ask_wall"
+  const val KEY_BOOKMAP_WALL_IMBALANCE = "bookmap_wall_imbalance"
+  const val KEY_BOOKMAP_CUM_NET_WALLS = "bookmap_cum_net_walls"
+  const val KEY_BOOKMAP_LARGE_TRADE_NET_FLOW = "bookmap_large_trade_net_flow"
+  const val KEY_BOOKMAP_WALL_PULLED_BEFORE_TOUCH = "bookmap_wall_pulled_before_touch"
+  const val KEY_BOOKMAP_ICEBERG_SEEN = "bookmap_iceberg_seen"
+  const val KEY_BOOKMAP_ABSORPTION_AT_WALL = "bookmap_absorption_at_wall"
+  const val KEY_BOOKMAP_SPOOF_SUSPECTED = "bookmap_spoof_suspected"
+  const val KEY_BOOKMAP_LARGE_ORDERS_AGAINST_MOVE = "bookmap_large_orders_against_move"
+  const val KEY_BOOKMAP_STOP_RUN_BEFORE_ENTRY = "bookmap_stop_run_before_entry"
+  const val KEY_BOOKMAP_THIN_BOOK_ABOVE = "bookmap_thin_book_above"
+  const val KEY_BOOKMAP_THIN_BOOK_BELOW = "bookmap_thin_book_below"
+  const val KEY_BOOKMAP_HEATMAP_INTENSITY = "bookmap_heatmap_intensity"
+  const val KEY_BOOKMAP_NOTES = "bookmap_notes"
+
+  val BOOKMAP_SOURCE_CHOICES: List<String> = listOf(
+    "Bookmap app",
+    "CoinGlass order book heatmap",
+    "Other",
+  )
+
+  val BOOKMAP_HEATMAP_INTENSITY_CHOICES: List<String> = listOf(
+    "Low",
+    "Medium",
+    "High",
+  )
 
   fun isFootprintDraftKey(key: String): Boolean =
     key == KEY_FOOTPRINT_CHART_SCOPE ||
@@ -497,7 +537,166 @@ object OrderFlowFieldCatalog {
       multiline = true,
     ),
 
-    // E. My interpretation (Interpretation)
+    // E. Bookmap and orders (Observed)
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_SOURCE,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.CHOICE,
+      labelRes = R.string.of_bm_source,
+      choices = BOOKMAP_SOURCE_CHOICES,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_VENUE,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.TEXT,
+      labelRes = R.string.of_bm_venue,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_WINDOW,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.TEXT,
+      labelRes = R.string.of_bm_window,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_PRICE_AT_ENTRY,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.NUMBER,
+      labelRes = R.string.of_bm_price_at_entry,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_BID_DEPTH_1PCT,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.NUMBER,
+      labelRes = R.string.of_bm_bid_depth_1pct,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_ASK_DEPTH_1PCT,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.NUMBER,
+      labelRes = R.string.of_bm_ask_depth_1pct,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_BOOK_IMBALANCE_PCT,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.NUMBER,
+      labelRes = R.string.of_bm_book_imbalance_pct,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_LARGEST_BID_WALL,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.NUMBER,
+      labelRes = R.string.of_bm_largest_bid_wall,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_LARGEST_ASK_WALL,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.NUMBER,
+      labelRes = R.string.of_bm_largest_ask_wall,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_WALL_IMBALANCE,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.NUMBER,
+      labelRes = R.string.of_bm_wall_imbalance,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_CUM_NET_WALLS,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.NUMBER,
+      labelRes = R.string.of_bm_cum_net_walls,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_LARGE_TRADE_NET_FLOW,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.NUMBER,
+      labelRes = R.string.of_bm_large_trade_net_flow,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_WALL_PULLED_BEFORE_TOUCH,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.YES_NO,
+      labelRes = R.string.of_bm_wall_pulled_before_touch,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_ICEBERG_SEEN,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.YES_NO,
+      labelRes = R.string.of_bm_iceberg_seen,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_ABSORPTION_AT_WALL,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.YES_NO,
+      labelRes = R.string.of_bm_absorption_at_wall,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_SPOOF_SUSPECTED,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.YES_NO,
+      labelRes = R.string.of_bm_spoof_suspected,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_LARGE_ORDERS_AGAINST_MOVE,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.YES_NO,
+      labelRes = R.string.of_bm_large_orders_against_move,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_STOP_RUN_BEFORE_ENTRY,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.YES_NO,
+      labelRes = R.string.of_bm_stop_run_before_entry,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_THIN_BOOK_ABOVE,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.YES_NO,
+      labelRes = R.string.of_bm_thin_book_above,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_THIN_BOOK_BELOW,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.YES_NO,
+      labelRes = R.string.of_bm_thin_book_below,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_HEATMAP_INTENSITY,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.CHOICE,
+      labelRes = R.string.of_bm_heatmap_intensity,
+      choices = BOOKMAP_HEATMAP_INTENSITY_CHOICES,
+    ),
+    BuiltInObservationField(
+      key = KEY_BOOKMAP_NOTES,
+      section = ObservationSection.BOOKMAP,
+      kind = ObservationKind.OBSERVED,
+      valueType = ObservationValueType.TEXT,
+      labelRes = R.string.of_field_notes,
+      multiline = true,
+    ),
+
+    // F. My interpretation (Interpretation)
     BuiltInObservationField(
       key = "interp_order_flow_bias",
       section = ObservationSection.INTERPRETATION,

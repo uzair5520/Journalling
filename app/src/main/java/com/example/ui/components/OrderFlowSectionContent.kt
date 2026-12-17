@@ -62,13 +62,16 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.remote.AutofillCvdShownDto
 import com.example.model.AutofillTimestampCollision
+import com.example.model.BookEventData
 import com.example.model.BuiltInObservationField
 import com.example.model.CvdPointData
 import com.example.model.CvdSeriesCalculator
 import com.example.model.FootprintCandleData
 import com.example.model.LiquidityLevelData
+import com.example.model.LiquidityLevelType
 import com.example.model.LiquiditySnapshotData
 import com.example.model.LiquiditySnapshotDraft
+import com.example.model.LiquiditySnapshotHelpers
 import com.example.model.LiquiditySummary
 import com.example.model.ObservationFieldDef
 import com.example.model.ObservationKind
@@ -78,6 +81,7 @@ import com.example.model.OrderFlowFieldCatalog
 import com.example.model.OrderFlowInputValue
 import com.example.model.TradeFlowItem
 import com.example.model.TradeFlowSource
+import com.example.model.TradePhoto
 import com.example.model.TradeSessionClassifier
 import com.example.ui.FootprintAutofillErrorKind
 import java.math.BigDecimal
@@ -94,6 +98,8 @@ fun OrderFlowSectionContent(
   takeProfit: BigDecimal?,
   tradeDateMillis: Long,
   entryTimeMillis: Long?,
+  exitTimeMillis: Long? = null,
+  bookmapDomPhotos: List<TradePhoto> = emptyList(),
   isCvdEntryOverridden: Boolean,
   isCvdExitOverridden: Boolean,
   isCvdDirectionOverridden: Boolean,
@@ -141,6 +147,9 @@ fun OrderFlowSectionContent(
   onAppendLiquiditySnapshot: (String) -> Unit = {},
   onDismissLiquiditySnapshot: (String) -> Unit = {},
   onDeleteLiquiditySnapshot: (String) -> Unit = {},
+  onSaveBookEvent: (String?, BookEventData) -> Unit = { _, _ -> },
+  onDeleteBookEvent: (String) -> Unit = {},
+  onBookEventLimitReached: () -> Unit = {},
 ) {
   val customBySection = remember(customFieldDefs) {
     customFieldDefs.groupBy { it.section }
@@ -154,8 +163,24 @@ fun OrderFlowSectionContent(
   val liquidityLevels = remember(flowItems) {
     TradeFlowItem.sortLiquidityLevels(flowItems)
   }
-  val liquiditySnapshots = remember(flowItems) {
+  val restingWalls = remember(liquidityLevels) {
+    liquidityLevels.filter { it.second.levelType == LiquidityLevelType.RESTING_WALL }
+  }
+  val bookEvents = remember(flowItems) {
+    TradeFlowItem.sortBookEvents(flowItems)
+  }
+  val allLiquiditySnapshots = remember(flowItems) {
     TradeFlowItem.sortLiquiditySnapshots(flowItems)
+  }
+  val (bookmapSnapshots, liquidationSnapshots) = remember(allLiquiditySnapshots) {
+    allLiquiditySnapshots.partition { (_, snapshot) ->
+      LiquiditySnapshotHelpers.isBookmapChartType(snapshot.chartType)
+    }
+  }
+  val (bookmapSnapshotDrafts, liquidationSnapshotDrafts) = remember(liquiditySnapshotDrafts) {
+    liquiditySnapshotDrafts.partition { draft ->
+      LiquiditySnapshotHelpers.isBookmapChartType(draft.snapshot.chartType)
+    }
   }
   val chartTimezone = remember(valuesByKey[OrderFlowFieldCatalog.KEY_FOOTPRINT_CHART_TIMEZONE]?.textValue) {
     TradeSessionClassifier.sanitizeZoneId(
@@ -168,6 +193,13 @@ fun OrderFlowSectionContent(
   val liquidityDraftKeys = remember(aiDraftOrderFlowKeys) {
     aiDraftOrderFlowKeys.filter { OrderFlowFieldCatalog.isBookmapDraftKey(it) }.toSet()
   }
+  val bookmapEventsCount = remember(bookEvents) {
+    bookEvents.count { it.first.source != TradeFlowSource.AI_DRAFT }
+  }
+  val bookmapWallsCount = remember(restingWalls) {
+    restingWalls.count { it.first.source != TradeFlowSource.AI_DRAFT }
+  }
+  val bookmapSnapshotsCount = bookmapSnapshots.size
 
   Column(
     modifier = Modifier.fillMaxWidth(),
@@ -180,8 +212,9 @@ fun OrderFlowSectionContent(
         ObservationSection.FOOTPRINT -> footprintCandles.count { it.first.source != TradeFlowSource.AI_DRAFT }
         ObservationSection.CVD -> manualCvdPoints.count { it.first.source != TradeFlowSource.AI_DRAFT }
         ObservationSection.LIQUIDITY -> {
-          liquidityLevels.count { it.first.source != TradeFlowSource.AI_DRAFT } + liquiditySnapshots.size
+          liquidityLevels.count { it.first.source != TradeFlowSource.AI_DRAFT } + liquidationSnapshots.size
         }
+        ObservationSection.BOOKMAP -> bookmapEventsCount + bookmapSnapshotsCount
         else -> 0
       }
       val filledCount = remember(valuesByKey, builtIns, customs, flowItemCount, aiDraftOrderFlowKeys) {
@@ -204,7 +237,13 @@ fun OrderFlowSectionContent(
         manualCvdPoints = manualCvdPoints,
         cvdSeries = cvdSeries,
         liquidityLevels = liquidityLevels,
-        liquiditySnapshots = liquiditySnapshots,
+        restingWalls = restingWalls,
+        bookEvents = bookEvents,
+        liquidationSnapshots = liquidationSnapshots,
+        bookmapSnapshots = bookmapSnapshots,
+        bookmapEventsCount = bookmapEventsCount,
+        bookmapWallsCount = bookmapWallsCount,
+        bookmapSnapshotsCount = bookmapSnapshotsCount,
         liquiditySummary = liquiditySummary,
         entryPrice = entryPrice,
         stopLoss = stopLoss,
@@ -212,6 +251,8 @@ fun OrderFlowSectionContent(
         chartTimezone = chartTimezone,
         tradeDateMillis = tradeDateMillis,
         entryTimeMillis = entryTimeMillis,
+        exitTimeMillis = exitTimeMillis,
+        bookmapDomPhotos = bookmapDomPhotos,
         isCvdEntryOverridden = isCvdEntryOverridden,
         isCvdExitOverridden = isCvdExitOverridden,
         isCvdDirectionOverridden = isCvdDirectionOverridden,
@@ -224,7 +265,8 @@ fun OrderFlowSectionContent(
         isReadingLiquidityChart = isReadingLiquidityChart,
         liquidityAutofillError = liquidityAutofillError,
         liquidityDraftKeys = liquidityDraftKeys,
-        liquiditySnapshotDrafts = liquiditySnapshotDrafts,
+        liquidationSnapshotDrafts = liquidationSnapshotDrafts,
+        bookmapSnapshotDrafts = bookmapSnapshotDrafts,
         liquidityAutofillWarnings = liquidityAutofillWarnings,
         liquidityReferenceLastPrice = liquidityReferenceLastPrice,
         formResetKey = formResetKey,
@@ -260,6 +302,9 @@ fun OrderFlowSectionContent(
         onAppendLiquiditySnapshot = onAppendLiquiditySnapshot,
         onDismissLiquiditySnapshot = onDismissLiquiditySnapshot,
         onDeleteLiquiditySnapshot = onDeleteLiquiditySnapshot,
+        onSaveBookEvent = onSaveBookEvent,
+        onDeleteBookEvent = onDeleteBookEvent,
+        onBookEventLimitReached = onBookEventLimitReached,
       )
     }
   }
@@ -276,7 +321,13 @@ private fun OrderFlowSubSectionCard(
   manualCvdPoints: List<Pair<TradeFlowItem, CvdPointData>>,
   cvdSeries: List<CvdSeriesCalculator.CvdChartPoint>,
   liquidityLevels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
-  liquiditySnapshots: List<Pair<TradeFlowItem, LiquiditySnapshotData>>,
+  restingWalls: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+  bookEvents: List<Pair<TradeFlowItem, BookEventData>>,
+  liquidationSnapshots: List<Pair<TradeFlowItem, LiquiditySnapshotData>>,
+  bookmapSnapshots: List<Pair<TradeFlowItem, LiquiditySnapshotData>>,
+  bookmapEventsCount: Int,
+  bookmapWallsCount: Int,
+  bookmapSnapshotsCount: Int,
   liquiditySummary: LiquiditySummary,
   entryPrice: BigDecimal?,
   stopLoss: BigDecimal?,
@@ -284,6 +335,8 @@ private fun OrderFlowSubSectionCard(
   chartTimezone: String,
   tradeDateMillis: Long,
   entryTimeMillis: Long?,
+  exitTimeMillis: Long?,
+  bookmapDomPhotos: List<TradePhoto>,
   isCvdEntryOverridden: Boolean,
   isCvdExitOverridden: Boolean,
   isCvdDirectionOverridden: Boolean,
@@ -296,7 +349,8 @@ private fun OrderFlowSubSectionCard(
   isReadingLiquidityChart: Boolean,
   liquidityAutofillError: FootprintAutofillErrorKind?,
   liquidityDraftKeys: Set<String>,
-  liquiditySnapshotDrafts: List<LiquiditySnapshotDraft>,
+  liquidationSnapshotDrafts: List<LiquiditySnapshotDraft>,
+  bookmapSnapshotDrafts: List<LiquiditySnapshotDraft>,
   liquidityAutofillWarnings: List<String>,
   liquidityReferenceLastPrice: BigDecimal?,
   formResetKey: Any,
@@ -332,9 +386,14 @@ private fun OrderFlowSubSectionCard(
   onAppendLiquiditySnapshot: (String) -> Unit,
   onDismissLiquiditySnapshot: (String) -> Unit,
   onDeleteLiquiditySnapshot: (String) -> Unit,
+  onSaveBookEvent: (String?, BookEventData) -> Unit,
+  onDeleteBookEvent: (String) -> Unit,
+  onBookEventLimitReached: () -> Unit,
 ) {
   val isInterpretation = section.defaultKind == ObservationKind.INTERPRETATION
-  var expanded by rememberSaveable(section.name) { mutableStateOf(true) }
+  var expanded by rememberSaveable(section.name) {
+    mutableStateOf(section != ObservationSection.BOOKMAP)
+  }
   val chevronRotation by animateFloatAsState(
     targetValue = if (expanded) 180f else 0f,
     animationSpec = tween(durationMillis = 180),
@@ -390,6 +449,18 @@ private fun OrderFlowSubSectionCard(
               text = stringResource(R.string.order_flow_interpretation_hint),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          } else if (section == ObservationSection.BOOKMAP && !expanded) {
+            Text(
+              text = stringResource(
+                R.string.of_bm_header_counts,
+                bookmapEventsCount,
+                bookmapWallsCount,
+                bookmapSnapshotsCount,
+              ),
+              style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.testTag("of_bm_collapsed_counts"),
             )
           }
         }
@@ -486,7 +557,7 @@ private fun OrderFlowSubSectionCard(
                 customFields = customFields,
                 valuesByKey = valuesByKey,
                 levels = liquidityLevels,
-                savedSnapshots = liquiditySnapshots,
+                savedSnapshots = liquidationSnapshots,
                 summary = liquiditySummary,
                 entryPrice = entryPrice,
                 stopLoss = stopLoss,
@@ -497,7 +568,7 @@ private fun OrderFlowSubSectionCard(
                 isReadingChart = isReadingLiquidityChart,
                 autofillError = liquidityAutofillError,
                 aiDraftOrderFlowKeys = liquidityDraftKeys,
-                liquiditySnapshotDrafts = liquiditySnapshotDrafts,
+                liquiditySnapshotDrafts = liquidationSnapshotDrafts,
                 aiAutofillWarnings = liquidityAutofillWarnings,
                 liquidityReferenceLastPrice = liquidityReferenceLastPrice,
                 formResetKey = formResetKey,
@@ -514,6 +585,38 @@ private fun OrderFlowSubSectionCard(
                 onAcceptAllDrafts = onAcceptAllLiquidityAiDrafts,
                 onAcceptSelectedDrafts = onAcceptSelectedLiquidityAiDrafts,
                 onDiscardDrafts = onDiscardLiquidityAiDrafts,
+                onAcceptSnapshot = onAcceptLiquiditySnapshot,
+                onAppendSnapshot = onAppendLiquiditySnapshot,
+                onDismissSnapshot = onDismissLiquiditySnapshot,
+                onDeleteSavedSnapshot = onDeleteLiquiditySnapshot,
+              )
+            }
+            ObservationSection.BOOKMAP -> {
+              BookmapSection(
+                builtInFields = builtInFields,
+                valuesByKey = valuesByKey,
+                restingWalls = restingWalls,
+                totalLiquidityLevelsCount = liquidityLevels.size,
+                savedSnapshots = bookmapSnapshots,
+                snapshotDrafts = bookmapSnapshotDrafts,
+                bookEvents = bookEvents,
+                screenshots = bookmapDomPhotos,
+                chartTimezone = chartTimezone,
+                tradeDateMillis = tradeDateMillis,
+                entryTimeMillis = entryTimeMillis,
+                exitTimeMillis = exitTimeMillis,
+                isReadingChart = isReadingLiquidityChart,
+                autofillError = liquidityAutofillError,
+                formResetKey = formResetKey,
+                onFieldTextChange = onFieldTextChange,
+                onFieldBoolChange = onFieldBoolChange,
+                onSaveWall = onSaveLiquidityLevel,
+                onDeleteWall = onDeleteLiquidityLevel,
+                onLiquidityLimitReached = onLiquidityLimitReached,
+                onSaveBookEvent = onSaveBookEvent,
+                onDeleteBookEvent = onDeleteBookEvent,
+                onBookEventLimitReached = onBookEventLimitReached,
+                onRetryAutofill = onRetryLiquidityAutofill,
                 onAcceptSnapshot = onAcceptLiquiditySnapshot,
                 onAppendSnapshot = onAppendLiquiditySnapshot,
                 onDismissSnapshot = onDismissLiquiditySnapshot,

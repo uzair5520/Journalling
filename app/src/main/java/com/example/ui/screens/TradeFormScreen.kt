@@ -465,6 +465,8 @@ fun TradeFormScreen(
               takeProfit = ladderPrices.takeProfit,
               tradeDateMillis = orderFlowState.tradeDateMillis,
               entryTimeMillis = orderFlowState.entryTimeMillis,
+              exitTimeMillis = orderFlowState.exitTimeMillis,
+              bookmapDomPhotos = orderFlowState.bookmapDomPhotos,
               isCvdEntryOverridden = orderFlowState.isCvdEntryOverridden,
               isCvdExitOverridden = orderFlowState.isCvdExitOverridden,
               isCvdDirectionOverridden = orderFlowState.isCvdDirectionOverridden,
@@ -515,6 +517,9 @@ fun TradeFormScreen(
               },
               onDismissLiquiditySnapshot = tradeViewModel::dismissLiquiditySnapshot,
               onDeleteLiquiditySnapshot = tradeViewModel::deleteLiquiditySnapshot,
+              onSaveBookEvent = tradeViewModel::saveBookEvent,
+              onDeleteBookEvent = tradeViewModel::deleteBookEvent,
+              onBookEventLimitReached = { onShowMessage(R.string.of_bm_event_limit_reached) },
             )
           }
         }
