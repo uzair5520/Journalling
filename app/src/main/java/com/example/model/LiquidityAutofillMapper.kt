@@ -37,11 +37,24 @@ object LiquidityAutofillMapper {
       .filter { !it.first.isDeleted && it.first.source != TradeFlowSource.AI_DRAFT }
       .map { it.second }
 
+    val symbolByImage = response.screenshots.mapNotNull { screenshot ->
+      val imgKey = screenshot.image?.trim()?.lowercase()?.ifEmpty { null }
+      val sym = screenshot.chart?.symbol?.trim()?.ifEmpty { null }
+      if (imgKey != null && sym != null) imgKey to sym else null
+    }.toMap()
+    val distinctScreenshotSymbols = response.screenshots
+      .mapNotNull { it.chart?.symbol?.trim()?.ifEmpty { null } }
+      .distinct()
+    val singleFallbackSymbol = distinctScreenshotSymbols.singleOrNull()
+
     val keptLevels = mutableListOf<LiquidityLevelData>()
     var skippedDuplicates = 0
 
     for (dto in response.levels) {
-      val mapped = mapSingleLevel(dto) ?: continue
+      val resolvedSymbol = dto.symbol?.trim()?.ifEmpty { null }
+        ?: dto.image?.trim()?.lowercase()?.let { symbolByImage[it] }
+        ?: singleFallbackSymbol
+      val mapped = mapSingleLevel(dto, fallbackSymbol = resolvedSymbol) ?: continue
       val alreadyInConfirmed = confirmedList.any { isDuplicateLevel(it, mapped) }
       val alreadyInBatch = keptLevels.any { isDuplicateLevel(it, mapped) }
       if (alreadyInConfirmed || alreadyInBatch) {
@@ -84,7 +97,10 @@ object LiquidityAutofillMapper {
     )
   }
 
-  fun mapSingleLevel(dto: LiquidityAutofillLevelDto): LiquidityLevelData? {
+  fun mapSingleLevel(
+    dto: LiquidityAutofillLevelDto,
+    fallbackSymbol: String? = null,
+  ): LiquidityLevelData? {
     val kindUpper = dto.kind?.trim()?.uppercase().orEmpty()
     val side: LiquiditySide?
     val levelType: LiquidityLevelType
@@ -129,6 +145,9 @@ object LiquidityAutofillMapper {
       null
     }
 
+    val symbol = dto.symbol?.trim()?.ifEmpty { null }
+      ?: fallbackSymbol?.trim()?.ifEmpty { null }
+
     val candidate = LiquidityLevelData(
       side = side,
       levelType = levelType,
@@ -145,6 +164,7 @@ object LiquidityAutofillMapper {
       origin = AI_LIQUIDITY_ORIGIN,
       notes = notes,
       age = dto.age?.trim()?.ifEmpty { null },
+      symbol = symbol,
     )
 
     if (candidate.priceFrom == null && candidate.size == null && candidate.notes == null) {
@@ -163,10 +183,17 @@ object LiquidityAutofillMapper {
     draftLevels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
     referencePrice: BigDecimal?,
     limit: Int = DEFAULT_REVIEW_LIQUIDITY_SELECT_LIMIT,
+    tradeInstrument: String? = null,
+    skipWithoutSize: Boolean = false,
   ): Pair<List<Pair<TradeFlowItem, LiquidityLevelData>>, Set<String>> {
-    if (draftLevels.isEmpty()) return emptyList<Pair<TradeFlowItem, LiquidityLevelData>>() to emptySet()
+    val candidates = if (skipWithoutSize) {
+      draftLevels.filter { it.second.size != null }
+    } else {
+      draftLevels
+    }
+    if (candidates.isEmpty()) return emptyList<Pair<TradeFlowItem, LiquidityLevelData>>() to emptySet()
     val sorted = if (referencePrice != null) {
-      draftLevels.sortedWith(
+      candidates.sortedWith(
         compareBy<Pair<TradeFlowItem, LiquidityLevelData>>(
           { distanceTo(it.second, referencePrice) == null },
           { distanceTo(it.second, referencePrice) },
@@ -176,7 +203,7 @@ object LiquidityAutofillMapper {
         ),
       )
     } else {
-      draftLevels.sortedWith(
+      candidates.sortedWith(
         compareBy<Pair<TradeFlowItem, LiquidityLevelData>>(
           { it.first.sortOrder },
           { it.first.updatedAt },
@@ -184,7 +211,12 @@ object LiquidityAutofillMapper {
         ),
       )
     }
-    val selectedIds = sorted.take(limit.coerceAtLeast(0)).map { it.first.id }.toSet()
+    val selectedIds = sorted
+      .asSequence()
+      .filter { !InstrumentNormalizer.isMismatch(tradeInstrument, it.second.symbol) }
+      .take(limit.coerceAtLeast(0))
+      .map { it.first.id }
+      .toSet()
     return sorted to selectedIds
   }
 
@@ -213,6 +245,7 @@ object LiquidityAutofillMapper {
           model = chartDto.model?.trim()?.ifEmpty { null },
           lastPrice = chartDto.last_price?.trim()?.ifEmpty { null }
             ?: chartDto.last_price_num?.let { OrderFlowNumberParser.formatRawEditable(it) }?.ifEmpty { null },
+          lastPriceNum = chartDto.last_price_num,
         )
         candidate.takeIf { it.hasAnyData() }
       } else {

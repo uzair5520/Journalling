@@ -49,6 +49,7 @@ data class LiquidityAutofillLevelDto(
   val age: String? = null,
   val venue: String? = null,
   val image: String? = null,
+  val symbol: String? = null,
 )
 
 data class LiquidityAutofillResponseDto(
@@ -112,6 +113,7 @@ object LiquidityAutofillResponseDtoJsonAdapter : JsonAdapter<LiquidityAutofillRe
     "age",
     "venue",
     "image",
+    "symbol",
   )
 
   override fun fromJson(reader: JsonReader): LiquidityAutofillResponseDto {
@@ -197,6 +199,7 @@ object LiquidityAutofillResponseDtoJsonAdapter : JsonAdapter<LiquidityAutofillRe
       lvl.age?.let { writer.name("age").value(it) }
       lvl.venue?.let { writer.name("venue").value(it) }
       lvl.image?.let { writer.name("image").value(it) }
+      lvl.symbol?.let { writer.name("symbol").value(it) }
       writer.endObject()
     }
     writer.endArray()
@@ -357,6 +360,7 @@ object LiquidityAutofillResponseDtoJsonAdapter : JsonAdapter<LiquidityAutofillRe
     var age: String? = null
     var venue: String? = null
     var image: String? = null
+    var symbol: String? = null
 
     reader.beginObject()
     while (reader.hasNext()) {
@@ -371,6 +375,7 @@ object LiquidityAutofillResponseDtoJsonAdapter : JsonAdapter<LiquidityAutofillRe
         7 -> age = reader.readFlexibleString()
         8 -> venue = reader.readFlexibleString()
         9 -> image = reader.readFlexibleString()
+        10 -> symbol = reader.readFlexibleString()
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -390,6 +395,7 @@ object LiquidityAutofillResponseDtoJsonAdapter : JsonAdapter<LiquidityAutofillRe
       age = age,
       venue = venue,
       image = image,
+      symbol = symbol,
     )
   }
 

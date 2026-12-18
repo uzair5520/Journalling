@@ -484,6 +484,7 @@ data class LiquidityLevelData(
   val notes: String? = null,
   val age: String? = null,
   val pulledBeforeTouch: Boolean? = null,
+  val symbol: String? = null,
 ) {
   fun normalizedBounds(): Pair<BigDecimal, BigDecimal>? {
     val from = priceFrom
@@ -537,7 +538,8 @@ data class LiquidityLevelData(
       !origin.isNullOrBlank() ||
       !notes.isNullOrBlank() ||
       !age.isNullOrBlank() ||
-      pulledBeforeTouch != null
+      pulledBeforeTouch != null ||
+      !symbol.isNullOrBlank()
 }
 
 @Immutable
@@ -630,13 +632,18 @@ data class LiquiditySnapshotChartData(
   val timeframeOrWindow: String? = null,
   val model: String? = null,
   val lastPrice: String? = null,
+  val lastPriceNum: BigDecimal? = null,
 ) {
+  fun resolvedLastPriceNum(): BigDecimal? =
+    lastPriceNum ?: OrderFlowNumberParser.parseDecimal(lastPrice)
+
   fun hasAnyData(): Boolean =
     !symbol.isNullOrBlank() ||
       !venue.isNullOrBlank() ||
       !timeframeOrWindow.isNullOrBlank() ||
       !model.isNullOrBlank() ||
-      !lastPrice.isNullOrBlank()
+      !lastPrice.isNullOrBlank() ||
+      lastPriceNum != null
 }
 
 @Immutable
@@ -982,6 +989,7 @@ object LiquiditySnapshotCodec {
     "timeframe_or_window",
     "model",
     "last_price",
+    "last_price_num",
   )
 
   private val summaryPairOptions = JsonReader.Options.of(
@@ -1007,6 +1015,7 @@ object LiquiditySnapshotCodec {
         }
         chart.model?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("model").value(it) }
         chart.lastPrice?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("last_price").value(it) }
+        chart.lastPriceNum?.let { writer.name("last_price_num").jsonValue(cleanPlainString(it)) }
         writer.endObject()
       }
       if (snapshot.summary.isNotEmpty()) {
@@ -1051,6 +1060,7 @@ object LiquiditySnapshotCodec {
                 var timeframeOrWindow: String? = null
                 var model: String? = null
                 var lastPrice: String? = null
+                var lastPriceNum: BigDecimal? = null
                 reader.beginObject()
                 while (reader.hasNext()) {
                   when (reader.selectName(chartOptions)) {
@@ -1059,6 +1069,7 @@ object LiquiditySnapshotCodec {
                     2 -> timeframeOrWindow = reader.readNullableNonBlankString()
                     3 -> model = reader.readNullableNonBlankString()
                     4 -> lastPrice = reader.readNullableNonBlankString()
+                    5 -> lastPriceNum = reader.readNullableBigDecimal()
                     else -> {
                       reader.skipName()
                       reader.skipValue()
@@ -1072,6 +1083,7 @@ object LiquiditySnapshotCodec {
                   timeframeOrWindow = timeframeOrWindow,
                   model = model,
                   lastPrice = lastPrice,
+                  lastPriceNum = lastPriceNum,
                 )
                 if (parsedChart.hasAnyData()) {
                   chart = parsedChart
@@ -1370,6 +1382,7 @@ object LiquidityLevelCodec {
     "notes",
     "age",
     "pulled_before_touch",
+    "symbol",
   )
 
   fun encode(level: LiquidityLevelData): String {
@@ -1392,6 +1405,7 @@ object LiquidityLevelCodec {
       level.notes?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("notes").value(it) }
       level.age?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("age").value(it) }
       level.pulledBeforeTouch?.let { writer.name("pulled_before_touch").value(it) }
+      level.symbol?.trim()?.takeIf { it.isNotEmpty() }?.let { writer.name("symbol").value(it) }
       writer.endObject()
     }
     return buffer.readUtf8()
@@ -1416,6 +1430,7 @@ object LiquidityLevelCodec {
       var notes: String? = null
       var age: String? = null
       var pulledBeforeTouch: Boolean? = null
+      var symbol: String? = null
 
       JsonReader.of(Buffer().writeUtf8(raw)).use { reader ->
         if (reader.peek() != JsonReader.Token.BEGIN_OBJECT) return LiquidityLevelData()
@@ -1438,6 +1453,7 @@ object LiquidityLevelCodec {
             13 -> notes = reader.readNullableNonBlankString()
             14 -> age = reader.readNullableNonBlankString()
             15 -> pulledBeforeTouch = reader.readNullableBoolean()
+            16 -> symbol = reader.readNullableNonBlankString()
             else -> {
               reader.skipName()
               reader.skipValue()
@@ -1464,6 +1480,7 @@ object LiquidityLevelCodec {
         notes = notes,
         age = age,
         pulledBeforeTouch = pulledBeforeTouch,
+        symbol = symbol,
       )
     }.getOrDefault(LiquidityLevelData())
   }
@@ -1541,6 +1558,147 @@ object BookEventCodec {
   }
 }
 
+object InstrumentNormalizer {
+  private val SEPARATORS_REGEX = Regex("[\\s\\-/_]+")
+
+  fun normalize(raw: String?): String {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty()) return ""
+    var value = trimmed.uppercase().replace(SEPARATORS_REGEX, "")
+    value = value
+      .replace("USDT", "")
+      .replace("USDC", "")
+      .replace("PERP", "")
+      .replace("USD", "")
+    return value
+  }
+
+  fun isMismatch(tradeInstrument: String?, itemSymbol: String?): Boolean {
+    val normTrade = normalize(tradeInstrument)
+    val normItem = normalize(itemSymbol)
+    if (normTrade.isEmpty() || normItem.isEmpty()) return false
+    return normTrade != normItem
+  }
+}
+
+@Immutable
+data class LiquidityLadderRangeResult(
+  val referencePrice: BigDecimal?,
+  val visibleLevels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+  val hiddenOutsideRangeCount: Int,
+  val outsideRangeTotalCount: Int,
+  val domainMin: Double,
+  val domainMax: Double,
+  val hasPlottableRange: Boolean,
+)
+
+object LiquidityLadderRangeCalculator {
+  private val LOWER_FACTOR = BigDecimal("0.90")
+  private val UPPER_FACTOR = BigDecimal("1.10")
+  private val TWO = BigDecimal("2")
+
+  fun resolveReferencePrice(
+    entryPrice: BigDecimal?,
+    snapshotLastPrice: BigDecimal?,
+    levels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+  ): BigDecimal? {
+    if (entryPrice != null) return entryPrice
+    if (snapshotLastPrice != null) return snapshotLastPrice
+    val prices = levels.mapNotNull { it.second.representativePrice() }.sorted()
+    if (prices.isEmpty()) return null
+    val mid = prices.size / 2
+    return if (prices.size % 2 == 1) {
+      prices[mid]
+    } else {
+      cleanNumber(prices[mid - 1].add(prices[mid]).divide(TWO, 8, RoundingMode.HALF_UP))
+    }
+  }
+
+  fun compute(
+    levels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+    entryPrice: BigDecimal?,
+    stopLoss: BigDecimal?,
+    takeProfit: BigDecimal?,
+    snapshotLastPrice: BigDecimal?,
+    showAllRange: Boolean = false,
+  ): LiquidityLadderRangeResult {
+    val pricedLevels = levels.filter { it.second.normalizedBounds() != null }
+    val referencePrice = resolveReferencePrice(
+      entryPrice = entryPrice,
+      snapshotLastPrice = snapshotLastPrice,
+      levels = pricedLevels,
+    )
+
+    val canFilterByRange = referencePrice != null && referencePrice.compareTo(BigDecimal.ZERO) > 0
+    val lowerBound = if (canFilterByRange) referencePrice!!.multiply(LOWER_FACTOR) else null
+    val upperBound = if (canFilterByRange) referencePrice!!.multiply(UPPER_FACTOR) else null
+
+    val inRangeLevels = mutableListOf<Pair<TradeFlowItem, LiquidityLevelData>>()
+    var outsideCount = 0
+    for (entry in pricedLevels) {
+      val (low, high) = entry.second.normalizedBounds() ?: continue
+      val isWithin = if (lowerBound != null && upperBound != null) {
+        high.compareTo(lowerBound) >= 0 && low.compareTo(upperBound) <= 0
+      } else {
+        true
+      }
+      if (isWithin) {
+        inRangeLevels += entry
+      } else {
+        outsideCount += 1
+      }
+    }
+
+    val visibleLevels = if (showAllRange) pricedLevels else inRangeLevels
+    val hiddenOutsideRangeCount = if (showAllRange) 0 else outsideCount
+
+    val shownPrices = buildList {
+      visibleLevels.forEach { (_, level) ->
+        level.normalizedBounds()?.let { (lo, hi) ->
+          add(maxOf(0.0, lo.toDouble()))
+          add(maxOf(0.0, hi.toDouble()))
+        }
+      }
+      entryPrice?.let { add(maxOf(0.0, it.toDouble())) }
+      stopLoss?.let { add(maxOf(0.0, it.toDouble())) }
+      takeProfit?.let { add(maxOf(0.0, it.toDouble())) }
+    }
+
+    if (shownPrices.isEmpty()) {
+      return LiquidityLadderRangeResult(
+        referencePrice = referencePrice,
+        visibleLevels = visibleLevels,
+        hiddenOutsideRangeCount = hiddenOutsideRangeCount,
+        outsideRangeTotalCount = outsideCount,
+        domainMin = 0.0,
+        domainMax = 0.0,
+        hasPlottableRange = false,
+      )
+    }
+
+    val rawMin = maxOf(0.0, shownPrices.min())
+    val rawMax = maxOf(rawMin, shownPrices.max())
+    val rawSpan = rawMax - rawMin
+    val halfPad = when {
+      rawSpan > 0.0 -> rawSpan * 0.025
+      rawMax > 0.0 -> rawMax * 0.025
+      else -> 0.5
+    }
+    val domainMin = maxOf(0.0, rawMin - halfPad)
+    val domainMax = rawMax + halfPad
+
+    return LiquidityLadderRangeResult(
+      referencePrice = referencePrice,
+      visibleLevels = visibleLevels,
+      hiddenOutsideRangeCount = hiddenOutsideRangeCount,
+      outsideRangeTotalCount = outsideCount,
+      domainMin = domainMin,
+      domainMax = domainMax,
+      hasPlottableRange = domainMax > domainMin,
+    )
+  }
+}
+
 @Immutable
 data class NearestLiquidityLevel(
   val itemId: String,
@@ -1555,6 +1713,7 @@ data class LiquiditySummary(
   val hasStopLossRisk: Boolean = false,
   val nearestAbove: NearestLiquidityLevel? = null,
   val nearestBelow: NearestLiquidityLevel? = null,
+  val excludedMismatchedCount: Int = 0,
 )
 
 object LiquiditySummaryCalculator {
@@ -1564,6 +1723,8 @@ object LiquiditySummaryCalculator {
     entryPrice: BigDecimal?,
     stopLoss: BigDecimal?,
     levels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+    tradeInstrument: String? = null,
+    includedMismatchedLevelIds: Set<String> = emptySet(),
   ): LiquiditySummary {
     if (entryPrice == null) {
       return LiquiditySummary(
@@ -1571,6 +1732,7 @@ object LiquiditySummaryCalculator {
         hasStopLossRisk = false,
         nearestAbove = null,
         nearestBelow = null,
+        excludedMismatchedCount = 0,
       )
     }
 
@@ -1582,9 +1744,16 @@ object LiquiditySummaryCalculator {
 
     var bestAbove: NearestLiquidityLevel? = null
     var bestBelow: NearestLiquidityLevel? = null
+    var excludedMismatchedCount = 0
 
     for ((item, level) in levels) {
       if (item.isDeleted || item.source == TradeFlowSource.AI_DRAFT) continue
+      if (InstrumentNormalizer.isMismatch(tradeInstrument, level.symbol) &&
+        item.id !in includedMismatchedLevelIds
+      ) {
+        excludedMismatchedCount += 1
+        continue
+      }
       val (low, high) = level.normalizedBounds() ?: continue
       val (isAbove, distance) = when {
         low.compareTo(entryPrice) > 0 -> true to cleanNumber(low.subtract(entryPrice))
@@ -1624,6 +1793,7 @@ object LiquiditySummaryCalculator {
       hasStopLossRisk = priceRisk != null,
       nearestAbove = bestAbove,
       nearestBelow = bestBelow,
+      excludedMismatchedCount = excludedMismatchedCount,
     )
   }
 }

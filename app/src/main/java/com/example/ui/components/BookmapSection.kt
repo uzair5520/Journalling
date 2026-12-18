@@ -83,6 +83,7 @@ import com.example.model.BookEventTimelineBuilder
 import com.example.model.BookEventTimelineEntry
 import com.example.model.BookEventType
 import com.example.model.BuiltInObservationField
+import com.example.model.InstrumentNormalizer
 import com.example.model.KARACHI_ZONE_ID
 import com.example.model.LiquidityLevelData
 import com.example.model.LiquidityLevelType
@@ -142,11 +143,14 @@ fun BookmapSection(
   exitTimeMillis: Long?,
   isReadingChart: Boolean,
   autofillError: FootprintAutofillErrorKind?,
+  tradeInstrument: String = "",
+  includedMismatchedLevelIds: Set<String> = emptySet(),
   formResetKey: Any,
   onFieldTextChange: (String, String) -> Unit,
   onFieldBoolChange: (String, Boolean?) -> Unit,
   onSaveWall: (editingItemId: String?, level: LiquidityLevelData) -> Unit,
   onDeleteWall: (itemId: String) -> Unit,
+  onToggleIncludeMismatchedLevel: (itemId: String) -> Unit = {},
   onLiquidityLimitReached: () -> Unit,
   onSaveBookEvent: (editingItemId: String?, event: BookEventData) -> Unit,
   onDeleteBookEvent: (itemId: String) -> Unit,
@@ -162,8 +166,8 @@ fun BookmapSection(
   val focusManager = LocalFocusManager.current
 
   val builtInByKey = remember(builtInFields) { builtInFields.associateBy { it.key } }
-  val headlineRows = remember(builtInByKey) {
-    BOOKMAP_HEADLINE_KEYS.mapNotNull { builtInByKey[it] }.chunked(2)
+  val headlineFields = remember(builtInByKey) {
+    BOOKMAP_HEADLINE_KEYS.mapNotNull { builtInByKey[it] }
   }
   val checkFields = remember(builtInByKey) {
     BOOKMAP_CHECK_KEYS.mapNotNull { builtInByKey[it] }
@@ -241,9 +245,9 @@ fun BookmapSection(
     onFieldTextChange = onFieldTextChange,
   )
 
-  // b. Headline numbers card (2-column grid, K/M shorthand accepted)
+  // b. Headline numbers card (single column, full wrapping label above each field)
   BookmapHeadlineNumbersCard(
-    headlineRows = headlineRows,
+    headlineFields = headlineFields,
     valuesByKey = valuesByKey,
     formResetKey = formResetKey,
     onFieldTextChange = onFieldTextChange,
@@ -264,6 +268,7 @@ fun BookmapSection(
         LiquiditySnapshotCard(
           snapshot = snapshot,
           isDraft = false,
+          tradeInstrument = tradeInstrument,
           cardTestTag = "of_bm_snapshot_saved_card_${item.id}",
           onDeleteClick = { onDeleteSavedSnapshot(item.id) },
           deleteButtonTestTag = "of_bm_delete_snapshot_${item.id}",
@@ -273,6 +278,7 @@ fun BookmapSection(
         LiquiditySnapshotCard(
           snapshot = draft.snapshot,
           isDraft = true,
+          tradeInstrument = tradeInstrument,
           cardTestTag = "of_bm_snapshot_draft_card_${draft.id}",
           onAcceptClick = {
             focusManager.clearFocus()
@@ -302,8 +308,11 @@ fun BookmapSection(
     bidContainer = tradeColors.profitContainer,
     askColor = tradeColors.loss,
     askContainer = tradeColors.lossContainer,
+    tradeInstrument = tradeInstrument,
+    includedMismatchedLevelIds = includedMismatchedLevelIds,
     onAddWall = openAddWall,
     onEditWall = openEditWall,
+    onToggleIncludeMismatchedLevel = onToggleIncludeMismatchedLevel,
   )
 
   // e. Order book events timeline
@@ -753,7 +762,7 @@ private fun BookmapChartInfoCard(
 
 @Composable
 private fun BookmapHeadlineNumbersCard(
-  headlineRows: List<List<BuiltInObservationField>>,
+  headlineFields: List<BuiltInObservationField>,
   valuesByKey: Map<String, OrderFlowInputValue>,
   formResetKey: Any,
   onFieldTextChange: (String, String) -> Unit,
@@ -770,7 +779,7 @@ private fun BookmapHeadlineNumbersCard(
       modifier = Modifier
         .fillMaxWidth()
         .padding(12.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
@@ -785,30 +794,32 @@ private fun BookmapHeadlineNumbersCard(
         )
       }
 
-      headlineRows.forEach { rowFields ->
-        Row(
+      headlineFields.forEach { field ->
+        val currentText = valuesByKey[field.key]?.textValue.orEmpty()
+        val parseResult = remember(currentText) { OrderFlowNumberParser.parse(currentText) }
+        Column(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          rowFields.forEach { field ->
-            val currentText = valuesByKey[field.key]?.textValue.orEmpty()
-            val parseResult = remember(currentText) { OrderFlowNumberParser.parse(currentText) }
-            FlowNumericTextField(
-              value = currentText,
-              onValueChange = { text -> onFieldTextChange(field.key, text) },
-              label = stringResource(field.labelRes),
-              placeholder = stringResource(R.string.of_fp_number_hint),
-              parseResult = parseResult,
-              debounced = true,
-              resetKey = formResetKey,
-              modifier = Modifier
-                .weight(1f)
-                .testTag("of_field_${field.key}"),
-            )
-          }
-          if (rowFields.size == 1) {
-            Spacer(modifier = Modifier.weight(1f))
-          }
+          Text(
+            text = stringResource(field.labelRes),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            softWrap = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          FlowNumericTextField(
+            value = currentText,
+            onValueChange = { text -> onFieldTextChange(field.key, text) },
+            label = null,
+            placeholder = stringResource(R.string.of_fp_number_hint),
+            parseResult = parseResult,
+            debounced = true,
+            resetKey = formResetKey,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("of_field_${field.key}"),
+          )
         }
       }
     }
@@ -824,8 +835,11 @@ private fun BookmapRestingOrdersCard(
   bidContainer: Color,
   askColor: Color,
   askContainer: Color,
+  tradeInstrument: String,
+  includedMismatchedLevelIds: Set<String>,
   onAddWall: () -> Unit,
   onEditWall: (String) -> Unit,
+  onToggleIncludeMismatchedLevel: (String) -> Unit,
 ) {
   Surface(
     modifier = Modifier
@@ -892,7 +906,10 @@ private fun BookmapRestingOrdersCard(
             accentColor = bidColor,
             containerColor = bidContainer,
             walls = bidWalls,
+            tradeInstrument = tradeInstrument,
+            includedMismatchedLevelIds = includedMismatchedLevelIds,
             onWallClick = onEditWall,
+            onToggleIncludeMismatchedLevel = onToggleIncludeMismatchedLevel,
             groupTestTag = "of_bm_bid_walls_group",
           )
         }
@@ -902,7 +919,10 @@ private fun BookmapRestingOrdersCard(
             accentColor = askColor,
             containerColor = askContainer,
             walls = askWalls,
+            tradeInstrument = tradeInstrument,
+            includedMismatchedLevelIds = includedMismatchedLevelIds,
             onWallClick = onEditWall,
+            onToggleIncludeMismatchedLevel = onToggleIncludeMismatchedLevel,
             groupTestTag = "of_bm_ask_walls_group",
           )
         }
@@ -912,7 +932,10 @@ private fun BookmapRestingOrdersCard(
             accentColor = MaterialTheme.colorScheme.secondary,
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             walls = otherWalls,
+            tradeInstrument = tradeInstrument,
+            includedMismatchedLevelIds = includedMismatchedLevelIds,
             onWallClick = onEditWall,
+            onToggleIncludeMismatchedLevel = onToggleIncludeMismatchedLevel,
             groupTestTag = "of_bm_other_walls_group",
           )
         }
@@ -928,7 +951,10 @@ private fun RestingWallGroupBlock(
   accentColor: Color,
   containerColor: Color,
   walls: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+  tradeInstrument: String,
+  includedMismatchedLevelIds: Set<String>,
   onWallClick: (String) -> Unit,
+  onToggleIncludeMismatchedLevel: (String) -> Unit,
   groupTestTag: String,
 ) {
   Column(
@@ -1047,6 +1073,18 @@ private fun RestingWallGroupBlock(
                 fontFeatureSettings = "tnum",
               ),
               color = accentColor,
+            )
+          }
+
+          val mismatchedSymbol = level.symbol?.trim()?.takeIf {
+            it.isNotEmpty() && InstrumentNormalizer.isMismatch(tradeInstrument, it)
+          }
+          if (mismatchedSymbol != null) {
+            InstrumentMismatchActionRow(
+              symbol = mismatchedSymbol,
+              isIncluded = item.id in includedMismatchedLevelIds,
+              onToggleInclude = { onToggleIncludeMismatchedLevel(item.id) },
+              testTagPrefix = "of_bm_wall_${item.id}",
             )
           }
 

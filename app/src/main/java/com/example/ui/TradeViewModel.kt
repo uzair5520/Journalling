@@ -314,6 +314,7 @@ data class TradeFormState(
   val liquiditySnapshotDrafts: List<LiquiditySnapshotDraft> = emptyList(),
   val liquidityAutofillWarnings: List<String> = emptyList(),
   val liquidityReferenceLastPrice: BigDecimal? = null,
+  val includedMismatchedLevelIds: Set<String> = emptySet(),
 ) {
   fun computeMetrics(): TradeComputedMetrics = TradeCalculator.compute(
     TradeCalculationInput(
@@ -443,6 +444,7 @@ data class TradeFormState(
   fun toOrderFlowSectionState(): TradeOrderFlowSectionState = TradeOrderFlowSectionState(
     orderFlowValues = orderFlowValues,
     flowItems = flowItems,
+    tradeInstrument = instrument,
     tradeDateMillis = tradeDateMillis,
     entryTimeMillis = entryTimeMillis,
     exitTimeMillis = exitTimeMillis,
@@ -464,6 +466,7 @@ data class TradeFormState(
     liquiditySnapshotDrafts = liquiditySnapshotDrafts,
     liquidityAutofillWarnings = liquidityAutofillWarnings,
     liquidityReferenceLastPrice = liquidityReferenceLastPrice,
+    includedMismatchedLevelIds = includedMismatchedLevelIds,
   )
 
   fun toChartDocsSectionState(): TradeChartDocsSectionState = TradeChartDocsSectionState(
@@ -966,6 +969,7 @@ private data class ResultStripInputs(
 data class TradeOrderFlowSectionState(
   val orderFlowValues: Map<String, OrderFlowInputValue> = emptyMap(),
   val flowItems: List<TradeFlowItem> = emptyList(),
+  val tradeInstrument: String = "",
   val tradeDateMillis: Long = 0L,
   val entryTimeMillis: Long? = null,
   val exitTimeMillis: Long? = null,
@@ -984,6 +988,7 @@ data class TradeOrderFlowSectionState(
   val liquiditySnapshotDrafts: List<LiquiditySnapshotDraft> = emptyList(),
   val liquidityAutofillWarnings: List<String> = emptyList(),
   val liquidityReferenceLastPrice: BigDecimal? = null,
+  val includedMismatchedLevelIds: Set<String> = emptySet(),
 )
 
 @Immutable
@@ -1193,13 +1198,17 @@ class TradeViewModel(
 
   val liquiditySummaryState: StateFlow<LiquiditySummary> = combine(
     ladderPricesState,
-    _formState.map { it.flowItems }.distinctUntilChanged(),
-  ) { prices, items ->
+    _formState.map {
+      Triple(it.flowItems, it.instrument, it.includedMismatchedLevelIds)
+    }.distinctUntilChanged(),
+  ) { prices, (items, instrument, includedMismatchedIds) ->
     val levels = TradeFlowItem.sortLiquidityLevels(items)
     LiquiditySummaryCalculator.compute(
       entryPrice = prices.entryPrice,
       stopLoss = prices.stopLoss,
       levels = levels,
+      tradeInstrument = instrument,
+      includedMismatchedLevelIds = includedMismatchedIds,
     )
   }
     .flowOn(Dispatchers.Default)
@@ -1643,8 +1652,21 @@ class TradeViewModel(
 
   fun deleteLiquidityLevel(itemId: String) {
     updateForm { state ->
-      state.copy(flowItems = state.flowItems.filterNot { it.id == itemId })
+      state.copy(
+        flowItems = state.flowItems.filterNot { it.id == itemId },
+        includedMismatchedLevelIds = state.includedMismatchedLevelIds - itemId,
+      )
     }
+  }
+
+  fun toggleIncludeMismatchedLevel(itemId: String) {
+    val current = _formState.value
+    val next = if (itemId in current.includedMismatchedLevelIds) {
+      current.includedMismatchedLevelIds - itemId
+    } else {
+      current.includedMismatchedLevelIds + itemId
+    }
+    _formState.value = current.copy(includedMismatchedLevelIds = next)
   }
 
   fun saveBookEvent(editingItemId: String?, event: BookEventData) {

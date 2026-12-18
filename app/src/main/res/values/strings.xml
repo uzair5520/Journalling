@@ -1016,4 +1016,25 @@
     <string name="of_bm_checks_title">Order book behavior &amp; notes</string>
     <string name="of_bm_screenshots_title">Bookmap &amp; DOM screenshots</string>
     <string name="of_bm_screenshots_empty">Attach Bookmap or DOM screenshots in Card 6 to see them here.</string>
+
+    <!-- Order flow fixes (Stage T2f-1) -->
+    <plurals name="of_liq_ladder_hidden_outside">
+        <item quantity="one">%1$d level outside this range hidden. Show all</item>
+        <item quantity="other">%1$d levels outside this range hidden. Show all</item>
+    </plurals>
+    <string name="of_liq_ladder_show_range">Showing all levels · Reset to ±10%</string>
+    <string name="of_liq_diff_instrument">Different instrument: %1$s</string>
+    <string name="of_liq_include_anyway">Include anyway</string>
+    <string name="of_liq_included_exclude">Included · Exclude</string>
+    <plurals name="of_liq_mismatched_excluded_note">
+        <item quantity="one">%1$d level from another instrument excluded</item>
+        <item quantity="other">%1$d levels from another instrument excluded</item>
+    </plurals>
+    <string name="of_liq_levels_section_title">Liquidity levels</string>
+    <string name="of_liq_show_all_count">Show all %1$d</string>
+    <string name="of_liq_show_nearest_8">Show nearest 8</string>
+    <plurals name="of_liq_review_skipped_no_size">
+        <item quantity="one">%1$d level without size skipped</item>
+        <item quantity="other">%1$d levels without size skipped</item>
+    </plurals>
 </resources>

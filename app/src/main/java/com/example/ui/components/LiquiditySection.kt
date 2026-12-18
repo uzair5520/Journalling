@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
@@ -88,8 +89,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.BuiltInObservationField
 import com.example.model.DEFAULT_REVIEW_LIQUIDITY_SELECT_LIMIT
+import com.example.model.InstrumentNormalizer
 import com.example.model.LiquidityAutofillMapper
 import com.example.model.LiquidityIntensity
+import com.example.model.LiquidityLadderRangeCalculator
 import com.example.model.LiquidityLevelData
 import com.example.model.LiquidityLevelType
 import com.example.model.LiquidityRole
@@ -143,11 +146,14 @@ fun LiquiditySection(
   liquiditySnapshotDrafts: List<LiquiditySnapshotDraft> = emptyList(),
   aiAutofillWarnings: List<String> = emptyList(),
   liquidityReferenceLastPrice: BigDecimal? = null,
+  tradeInstrument: String = "",
+  includedMismatchedLevelIds: Set<String> = emptySet(),
   formResetKey: Any,
   onFieldTextChange: (String, String) -> Unit,
   onFieldBoolChange: (String, Boolean?) -> Unit,
   onSaveLevel: (editingItemId: String?, level: LiquidityLevelData) -> Unit,
   onDeleteLevel: (itemId: String) -> Unit,
+  onToggleIncludeMismatchedLevel: (itemId: String) -> Unit = {},
   onLimitReached: () -> Unit,
   onMoveCustomField: (String, Boolean) -> Unit,
   onRenameCustomField: (ObservationFieldDef) -> Unit,
@@ -162,23 +168,49 @@ fun LiquiditySection(
   onDismissSnapshot: (String) -> Unit = {},
   onDeleteSavedSnapshot: (String) -> Unit = {},
 ) {
-  val tradeColors = LocalTradeColors.current
   val flushRegistry = LocalTextFlushRegistry.current
   val focusManager = LocalFocusManager.current
 
-  val buySideLevels = remember(levels) {
-    levels.filter { it.second.side == LiquiditySide.BUY_SIDE }
-  }
-  val sellSideLevels = remember(levels) {
-    levels.filter { it.second.side == LiquiditySide.SELL_SIDE }
-  }
-  val otherSideLevels = remember(levels) {
-    levels.filter { it.second.side == null }
-  }
   val draftLevels = remember(levels) {
     levels.filter { it.first.source == TradeFlowSource.AI_DRAFT }
   }
   val hasAnyAiDrafts = draftLevels.isNotEmpty() || aiDraftOrderFlowKeys.isNotEmpty()
+
+  val snapshotLastPrice = remember(
+    savedSnapshots,
+    liquiditySnapshotDrafts,
+    liquidityReferenceLastPrice,
+    tradeInstrument,
+  ) {
+    val nonMismatchedSaved = savedSnapshots.firstNotNullOfOrNull { (_, snap) ->
+      if (!InstrumentNormalizer.isMismatch(tradeInstrument, snap.chart?.symbol)) {
+        snap.chart?.resolvedLastPriceNum()
+      } else {
+        null
+      }
+    }
+    val nonMismatchedDraft = liquiditySnapshotDrafts.firstNotNullOfOrNull { draft ->
+      if (!InstrumentNormalizer.isMismatch(tradeInstrument, draft.snapshot.chart?.symbol)) {
+        draft.snapshot.chart?.resolvedLastPriceNum()
+      } else {
+        null
+      }
+    }
+    val anySnapshot = savedSnapshots.firstNotNullOfOrNull { it.second.chart?.resolvedLastPriceNum() }
+      ?: liquiditySnapshotDrafts.firstNotNullOfOrNull { it.snapshot.chart?.resolvedLastPriceNum() }
+    nonMismatchedSaved ?: nonMismatchedDraft ?: liquidityReferenceLastPrice ?: anySnapshot
+  }
+
+  val listReferencePrice = remember(entryPrice, snapshotLastPrice, levels, tradeInstrument, includedMismatchedLevelIds) {
+    val eligible = levels.filter { (item, level) ->
+      !InstrumentNormalizer.isMismatch(tradeInstrument, level.symbol) || item.id in includedMismatchedLevelIds
+    }
+    LiquidityLadderRangeCalculator.resolveReferencePrice(
+      entryPrice = entryPrice,
+      snapshotLastPrice = snapshotLastPrice,
+      levels = if (eligible.isNotEmpty()) eligible else levels,
+    )
+  }
 
   val activeBuiltIns = remember(builtInFields) {
     builtInFields.filterNot { it.key in LEGACY_LIQUIDITY_KEYS }
@@ -341,61 +373,30 @@ fun LiquiditySection(
     entryPrice = entryPrice,
     stopLoss = stopLoss,
     takeProfit = takeProfit,
+    snapshotLastPrice = snapshotLastPrice,
+    tradeInstrument = tradeInstrument,
+    includedMismatchedLevelIds = includedMismatchedLevelIds,
     onLevelClick = openEditLevel,
   )
 
-  // 3. Buy-side Liquidity Group
-  LiquiditySideGroupCard(
-    side = LiquiditySide.BUY_SIDE,
-    title = stringResource(R.string.of_liq_buy_side_group),
-    accentColor = tradeColors.loss,
-    headerContainerColor = tradeColors.lossContainer,
-    groupLevels = buySideLevels,
-    totalCount = levels.size,
+  // 3. Liquidity levels grouped by type with counts and nearest 8 toggle
+  LiquidityLevelsByTypeSection(
+    levels = levels,
+    referencePrice = listReferencePrice,
     chartTimezone = chartTimezone,
-    onAddClick = { openAddLevel(LiquiditySide.BUY_SIDE, null) },
-    onPresetClick = { preset -> openAddLevel(LiquiditySide.BUY_SIDE, preset) },
+    tradeInstrument = tradeInstrument,
+    includedMismatchedLevelIds = includedMismatchedLevelIds,
+    onAddLevel = openAddLevel,
     onRowClick = openEditLevel,
-    testTag = "of_liq_buy_side_group",
+    onToggleIncludeMismatchedLevel = onToggleIncludeMismatchedLevel,
   )
 
-  // 4. Sell-side Liquidity Group
-  LiquiditySideGroupCard(
-    side = LiquiditySide.SELL_SIDE,
-    title = stringResource(R.string.of_liq_sell_side_group),
-    accentColor = tradeColors.profit,
-    headerContainerColor = tradeColors.profitContainer,
-    groupLevels = sellSideLevels,
-    totalCount = levels.size,
-    chartTimezone = chartTimezone,
-    onAddClick = { openAddLevel(LiquiditySide.SELL_SIDE, null) },
-    onPresetClick = { preset -> openAddLevel(LiquiditySide.SELL_SIDE, preset) },
-    onRowClick = openEditLevel,
-    testTag = "of_liq_sell_side_group",
-  )
-
-  // 4b. Other Liquidity Levels Group (shown when OTHER levels with side == null exist)
-  if (otherSideLevels.isNotEmpty()) {
-    LiquiditySideGroupCard(
-      side = null,
-      title = stringResource(R.string.of_liq_other_group),
-      accentColor = MaterialTheme.colorScheme.secondary,
-      headerContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-      groupLevels = otherSideLevels,
-      totalCount = levels.size,
-      chartTimezone = chartTimezone,
-      onAddClick = { openAddLevel(null, LiquidityLevelType.OTHER) },
-      onPresetClick = {},
-      onRowClick = openEditLevel,
-      testTag = "of_liq_other_group",
-    )
-  }
-
-  // 5. Visual Liquidity snapshot cards (saved snapshots + AI draft snapshots)
+  // 4. Visual Liquidity snapshot cards (saved snapshots + AI draft snapshots)
   savedSnapshots.forEach { (item, snapshot) ->
     LiquiditySnapshotCard(
       snapshot = snapshot,
       isDraft = false,
+      tradeInstrument = tradeInstrument,
       cardTestTag = "of_liq_snapshot_saved_card_${item.id}",
       onDeleteClick = { onDeleteSavedSnapshot(item.id) },
       deleteButtonTestTag = "of_liq_delete_snapshot_${item.id}",
@@ -406,6 +407,7 @@ fun LiquiditySection(
     LiquiditySnapshotCard(
       snapshot = draft.snapshot,
       isDraft = true,
+      tradeInstrument = tradeInstrument,
       cardTestTag = "of_liq_snapshot_draft_card_${draft.id}",
       onAcceptClick = {
         focusManager.clearFocus()
@@ -665,7 +667,8 @@ fun LiquiditySection(
     ReviewLiquidityDraftsSheet(
       draftLevels = draftLevels,
       confirmedLevelsCount = confirmedCount,
-      referencePrice = entryPrice ?: liquidityReferenceLastPrice,
+      referencePrice = entryPrice ?: snapshotLastPrice,
+      tradeInstrument = tradeInstrument,
       aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
       customFields = derivativesFields,
       valuesByKey = valuesByKey,
@@ -867,6 +870,7 @@ internal fun LiquiditySnapshotCard(
   snapshot: LiquiditySnapshotData,
   isDraft: Boolean,
   cardTestTag: String,
+  tradeInstrument: String = "",
   onAcceptClick: () -> Unit = {},
   onAppendToNotesClick: () -> Unit = {},
   onDismissClick: () -> Unit = {},
@@ -904,6 +908,11 @@ internal fun LiquiditySnapshotCard(
   val chartTypeLabel = remember(snapshot.chartType) {
     LiquiditySnapshotHelpers.formatChartTypeLabel(snapshot.chartType)
   }
+  val mismatchedSymbol = remember(snapshot.chart?.symbol, tradeInstrument) {
+    snapshot.chart?.symbol?.trim()?.takeIf {
+      it.isNotEmpty() && InstrumentNormalizer.isMismatch(tradeInstrument, it)
+    }
+  }
   val tileRows = remember(snapshot.summary) {
     snapshot.summary.chunked(2)
   }
@@ -920,66 +929,95 @@ internal fun LiquiditySnapshotCard(
         .padding(12.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      // Header top row: title (+ sparkle for draft, delete button for saved) & chart_type badge
-      Row(
+      // Header Row 1: full-width title (+ sparkle & hint for draft)
+      Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
-        if (isDraft) {
-          Icon(
-            imageVector = Icons.Outlined.AutoAwesome,
-            contentDescription = null,
-            tint = tertiary,
-            modifier = Modifier.size(18.dp),
-          )
-        }
-        Column(modifier = Modifier.weight(1f)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          if (isDraft) {
+            Icon(
+              imageVector = Icons.Outlined.AutoAwesome,
+              contentDescription = null,
+              tint = tertiary,
+              modifier = Modifier.size(18.dp),
+            )
+          }
           Text(
             text = stringResource(R.string.of_liq_ai_snapshot_title),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
           )
-          if (isDraft) {
-            Text(
-              text = stringResource(R.string.of_liq_ai_snapshot_hint),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
         }
-        if (chartTypeLabel != null) {
-          Surface(
-            color = if (isDraft) {
-              MaterialTheme.colorScheme.tertiaryContainer
-            } else {
-              MaterialTheme.colorScheme.secondaryContainer
-            },
-            shape = RoundedCornerShape(999.dp),
-          ) {
-            Text(
-              text = chartTypeLabel,
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-              color = if (isDraft) {
-                MaterialTheme.colorScheme.onTertiaryContainer
-              } else {
-                MaterialTheme.colorScheme.onSecondaryContainer
-              },
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-          }
+        if (isDraft) {
+          Text(
+            text = stringResource(R.string.of_liq_ai_snapshot_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
-        if (!isDraft) {
-          IconButton(
-            onClick = onDeleteClick,
-            modifier = Modifier.testTag(deleteButtonTestTag),
+      }
+
+      // Header Row 2: chart_type badge (+ optional mismatch chip) and delete icon
+      if (chartTypeLabel != null || mismatchedSymbol != null || !isDraft) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            Icon(
-              imageVector = Icons.Outlined.DeleteOutline,
-              contentDescription = stringResource(R.string.of_liq_snapshot_delete_cd),
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(20.dp),
-            )
+            if (chartTypeLabel != null) {
+              Surface(
+                color = if (isDraft) {
+                  MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                  MaterialTheme.colorScheme.secondaryContainer
+                },
+                shape = RoundedCornerShape(999.dp),
+              ) {
+                Text(
+                  text = chartTypeLabel,
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                  color = if (isDraft) {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                  } else {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                  },
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+              }
+            }
+            if (mismatchedSymbol != null) {
+              InstrumentMismatchChip(
+                symbol = mismatchedSymbol,
+                testTag = "${cardTestTag}_diff_instrument",
+              )
+            }
+          }
+          if (!isDraft) {
+            IconButton(
+              onClick = onDeleteClick,
+              modifier = Modifier.testTag(deleteButtonTestTag),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.DeleteOutline,
+                contentDescription = stringResource(R.string.of_liq_snapshot_delete_cd),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+              )
+            }
           }
         }
       }
@@ -1250,6 +1288,18 @@ private fun LiquiditySummaryCard(
           onClick = { summary.nearestBelow?.let { onEditLevel(it.itemId) } },
           testTag = "of_liq_summary_below_row",
         )
+        if (summary.excludedMismatchedCount > 0) {
+          Text(
+            text = pluralStringResource(
+              R.plurals.of_liq_mismatched_excluded_note,
+              summary.excludedMismatchedCount,
+              summary.excludedMismatchedCount,
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("of_liq_summary_mismatched_excluded"),
+          )
+        }
       }
     }
   }
@@ -1354,17 +1404,116 @@ private fun NearestLevelRow(
 }
 
 @Composable
+internal fun InstrumentMismatchChip(
+  symbol: String,
+  testTag: String? = null,
+) {
+  Surface(
+    color = MaterialTheme.colorScheme.errorContainer,
+    shape = RoundedCornerShape(999.dp),
+    modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Outlined.WarningAmber,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.size(13.dp),
+      )
+      Text(
+        text = stringResource(R.string.of_liq_diff_instrument, symbol),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onErrorContainer,
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun InstrumentMismatchActionRow(
+  symbol: String,
+  isIncluded: Boolean,
+  onToggleInclude: () -> Unit,
+  testTagPrefix: String,
+) {
+  FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    Box(modifier = Modifier.align(Alignment.CenterVertically)) {
+      InstrumentMismatchChip(
+        symbol = symbol,
+        testTag = "${testTagPrefix}_diff_instrument",
+      )
+    }
+    TextButton(
+      onClick = onToggleInclude,
+      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+      modifier = Modifier
+        .defaultMinSize(minHeight = 48.dp)
+        .testTag("${testTagPrefix}_include_anyway"),
+    ) {
+      Text(
+        text = stringResource(
+          if (isIncluded) R.string.of_liq_included_exclude else R.string.of_liq_include_anyway,
+        ),
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+      )
+    }
+  }
+}
+
+@Composable
 private fun LiquidityLadderCard(
   levels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
   entryPrice: BigDecimal?,
   stopLoss: BigDecimal?,
   takeProfit: BigDecimal?,
+  snapshotLastPrice: BigDecimal?,
+  tradeInstrument: String,
+  includedMismatchedLevelIds: Set<String>,
   onLevelClick: (String) -> Unit,
 ) {
-  val pricedLevels = remember(levels) {
-    levels.filter { it.second.normalizedBounds() != null }
+  var showAllRange by rememberSaveable { mutableStateOf(false) }
+
+  val (eligibleLevels, excludedMismatchedCount) = remember(levels, tradeInstrument, includedMismatchedLevelIds) {
+    var excluded = 0
+    val kept = mutableListOf<Pair<TradeFlowItem, LiquidityLevelData>>()
+    for (entry in levels) {
+      val (item, level) = entry
+      if (InstrumentNormalizer.isMismatch(tradeInstrument, level.symbol) &&
+        item.id !in includedMismatchedLevelIds
+      ) {
+        if (level.normalizedBounds() != null) excluded += 1
+      } else {
+        kept += entry
+      }
+    }
+    kept to excluded
   }
-  val hasAnyPlot = pricedLevels.isNotEmpty() || entryPrice != null || stopLoss != null || takeProfit != null
+
+  val rangeResult = remember(
+    eligibleLevels,
+    entryPrice,
+    stopLoss,
+    takeProfit,
+    snapshotLastPrice,
+    showAllRange,
+  ) {
+    LiquidityLadderRangeCalculator.compute(
+      levels = eligibleLevels,
+      entryPrice = entryPrice,
+      stopLoss = stopLoss,
+      takeProfit = takeProfit,
+      snapshotLastPrice = snapshotLastPrice,
+      showAllRange = showAllRange,
+    )
+  }
 
   Surface(
     modifier = Modifier
@@ -1385,15 +1534,19 @@ private fun LiquidityLadderCard(
         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
         color = MaterialTheme.colorScheme.onSurface,
       )
-      if (!hasAnyPlot) {
-        Text(
-          text = stringResource(R.string.of_liq_ladder_empty),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+      if (!rangeResult.hasPlottableRange) {
+        if (rangeResult.hiddenOutsideRangeCount == 0) {
+          Text(
+            text = stringResource(R.string.of_liq_ladder_empty),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       } else {
         LiquidityLadderCanvas(
-          pricedLevels = pricedLevels,
+          pricedLevels = rangeResult.visibleLevels,
+          domainMin = rangeResult.domainMin,
+          domainMax = rangeResult.domainMax,
           entryPrice = entryPrice,
           stopLoss = stopLoss,
           takeProfit = takeProfit,
@@ -1402,6 +1555,51 @@ private fun LiquidityLadderCard(
             .fillMaxWidth()
             .height(220.dp)
             .testTag("of_liq_ladder_canvas"),
+        )
+      }
+
+      if (!showAllRange && rangeResult.hiddenOutsideRangeCount > 0) {
+        TextButton(
+          onClick = { showAllRange = true },
+          contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+          modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("of_liq_ladder_show_all_range"),
+        ) {
+          Text(
+            text = pluralStringResource(
+              R.plurals.of_liq_ladder_hidden_outside,
+              rangeResult.hiddenOutsideRangeCount,
+              rangeResult.hiddenOutsideRangeCount,
+            ),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+          )
+        }
+      } else if (showAllRange && rangeResult.outsideRangeTotalCount > 0) {
+        TextButton(
+          onClick = { showAllRange = false },
+          contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+          modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("of_liq_ladder_reset_range"),
+        ) {
+          Text(
+            text = stringResource(R.string.of_liq_ladder_show_range),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+          )
+        }
+      }
+
+      if (excludedMismatchedCount > 0) {
+        Text(
+          text = pluralStringResource(
+            R.plurals.of_liq_mismatched_excluded_note,
+            excludedMismatchedCount,
+            excludedMismatchedCount,
+          ),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.testTag("of_liq_ladder_mismatched_excluded"),
         )
       }
     }
@@ -1428,6 +1626,8 @@ private data class LadderTapZone(
 @Composable
 private fun LiquidityLadderCanvas(
   pricedLevels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+  domainMin: Double,
+  domainMax: Double,
   entryPrice: BigDecimal?,
   stopLoss: BigDecimal?,
   takeProfit: BigDecimal?,
@@ -1447,7 +1647,6 @@ private fun LiquidityLadderCanvas(
   val textMeasurer = rememberTextMeasurer()
   val labelTextStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
 
-  // Build resolved strings once when levels change
   val plottedLevels = pricedLevels.mapNotNull { (item, level) ->
     val bounds = level.normalizedBounds() ?: return@mapNotNull null
     val typeShort = level.levelType?.let { stringResource(it.labelRes) }
@@ -1470,7 +1669,7 @@ private fun LiquidityLadderCanvas(
 
   Box(
     modifier = modifier
-      .pointerInput(plottedLevels, entryPrice, stopLoss, takeProfit) {
+      .pointerInput(plottedLevels, domainMin, domainMax, entryPrice, stopLoss, takeProfit) {
         detectTapGestures { offset ->
           val zones = tapZonesState.value
           if (zones.isEmpty()) return@detectTapGestures
@@ -1487,30 +1686,17 @@ private fun LiquidityLadderCanvas(
         val padLeft = 10.dp.toPx()
         val padRight = 10.dp.toPx()
         val padY = 16.dp.toPx()
-        val plotLeft = padLeft + 52.dp.toPx()
+        val plotLeft = padLeft + 56.dp.toPx()
         val plotRight = (size.width - padRight).coerceAtLeast(plotLeft + 10f)
         val plotWidth = (plotRight - plotLeft).coerceAtLeast(1f)
         val plotHeight = (size.height - (padY * 2f)).coerceAtLeast(1f)
 
-        val allPrices = buildList {
-          plottedLevels.forEach {
-            add(it.minPrice)
-            add(it.maxPrice)
-          }
-          entryPrice?.toDouble()?.let(::add)
-          stopLoss?.toDouble()?.let(::add)
-          takeProfit?.toDouble()?.let(::add)
-        }
-        val rawMin = allPrices.minOrNull() ?: 0.0
-        val rawMax = allPrices.maxOrNull() ?: 1.0
-        val rawSpan = rawMax - rawMin
-        val margin = if (rawSpan > 0.0) rawSpan * 0.10 else abs(rawMax).coerceAtLeast(1.0) * 0.05
-        val domainMin = rawMin - margin
-        val domainMax = rawMax + margin
-        val domainSpan = (domainMax - domainMin).takeIf { it > 0.0 } ?: 1.0
+        val safeDomainMin = maxOf(0.0, domainMin)
+        val safeDomainMax = if (domainMax > safeDomainMin) domainMax else safeDomainMin + 1.0
+        val domainSpan = (safeDomainMax - safeDomainMin).takeIf { it > 0.0 } ?: 1.0
 
         fun yFor(price: Double): Float {
-          val fraction = ((price - domainMin) / domainSpan).toFloat().coerceIn(0f, 1f)
+          val fraction = ((price - safeDomainMin) / domainSpan).toFloat().coerceIn(0f, 1f)
           return padY + plotHeight - (fraction * plotHeight)
         }
 
@@ -1525,9 +1711,8 @@ private fun LiquidityLadderCanvas(
         val sellBandColor = lerp(surfaceColor, tradeColors.profit, 0.20f)
         val otherBandColor = lerp(surfaceColor, otherSideColor, 0.20f)
 
-        // Pre-measure axis min/max tick labels
-        val maxTickText = TradeCalculator.formatAmount(BigDecimal.valueOf(domainMax))
-        val minTickText = TradeCalculator.formatAmount(BigDecimal.valueOf(domainMin))
+        val maxTickText = TradeCalculator.formatAmount(BigDecimal.valueOf(safeDomainMax))
+        val minTickText = TradeCalculator.formatAmount(BigDecimal.valueOf(safeDomainMin))
         val maxTickLayout: TextLayoutResult = textMeasurer.measure(
           text = maxTickText,
           style = labelTextStyle.copy(color = tickTextColor),
@@ -1647,7 +1832,6 @@ private fun LiquidityLadderCanvas(
         val sparklePath = Path()
 
         onDrawBehind {
-          // Vertical price scale divider
           drawLine(
             color = axisColor,
             start = Offset(plotLeft, padY),
@@ -1664,7 +1848,6 @@ private fun LiquidityLadderCanvas(
             topLeft = Offset(padLeft, (size.height - padY) - (minTickLayout.size.height / 2f)),
           )
 
-          // Liquidity bands and level lines
           for (lvl in cachedLevels) {
             val lineEffect = if (lvl.isDraft) draftDashEffect else null
             if (lvl.isRange && (lvl.bottomY - lvl.topY) >= 2f) {
@@ -1721,7 +1904,6 @@ private fun LiquidityLadderCanvas(
             )
           }
 
-          // Entry, SL, TP reference lines
           for (ref in cachedRefLines) {
             drawLine(
               color = ref.color,
@@ -1743,76 +1925,96 @@ private fun LiquidityLadderCanvas(
   )
 }
 
+private const val NEAREST_LEVELS_PER_TYPE_LIMIT = 8
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LiquiditySideGroupCard(
-  side: LiquiditySide?,
-  title: String,
-  accentColor: Color,
-  headerContainerColor: Color,
-  groupLevels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
-  totalCount: Int,
+private fun LiquidityLevelsByTypeSection(
+  levels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+  referencePrice: BigDecimal?,
   chartTimezone: String,
-  onAddClick: () -> Unit,
-  onPresetClick: (LiquidityLevelType) -> Unit,
+  tradeInstrument: String,
+  includedMismatchedLevelIds: Set<String>,
+  onAddLevel: (LiquiditySide?, LiquidityLevelType?) -> Unit,
   onRowClick: (String) -> Unit,
-  testTag: String,
+  onToggleIncludeMismatchedLevel: (String) -> Unit,
 ) {
-  val presets = remember(side) {
-    if (side != null) LiquidityLevelType.commonPresetsFor(side) else emptyList()
+  val tradeColors = LocalTradeColors.current
+  val groupedByType = remember(levels, referencePrice) {
+    val byType = levels.groupBy { it.second.levelType ?: LiquidityLevelType.OTHER }
+    LiquidityLevelType.entries.mapNotNull { type ->
+      val group = byType[type] ?: return@mapNotNull null
+      if (group.isEmpty()) return@mapNotNull null
+      val sorted = if (referencePrice != null) {
+        group.sortedWith(
+          compareBy<Pair<TradeFlowItem, LiquidityLevelData>>(
+            { LiquidityAutofillMapper.distanceTo(it.second, referencePrice) == null },
+            { LiquidityAutofillMapper.distanceTo(it.second, referencePrice) },
+            { it.first.sortOrder },
+            { it.first.updatedAt },
+            { it.first.id },
+          ),
+        )
+      } else {
+        group
+      }
+      type to sorted
+    }
   }
-  val sideTag = side?.name?.lowercase() ?: "other"
 
   Surface(
     modifier = Modifier
       .fillMaxWidth()
-      .testTag(testTag),
+      .testTag("of_liq_levels_by_type_card"),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
     shape = MaterialTheme.shapes.small,
-    border = BorderStroke(1.5.dp, accentColor),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .background(headerContainerColor)
-          .padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Row(
-          modifier = Modifier.weight(1f),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Text(
+          text = stringResource(R.string.of_liq_levels_section_title),
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          shape = RoundedCornerShape(999.dp),
         ) {
           Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = accentColor,
+            text = stringResource(R.string.of_liq_count_badge, levels.size),
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontWeight = FontWeight.SemiBold,
+              fontFeatureSettings = "tnum",
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
           )
-          Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(999.dp),
-          ) {
-            Text(
-              text = stringResource(R.string.of_liq_count_badge, groupLevels.size),
-              style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
-              ),
-              color = accentColor,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            )
-          }
         }
+      }
 
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
         OutlinedButton(
-          onClick = onAddClick,
-          enabled = totalCount < MAX_LIQUIDITY_LEVELS_PER_TRADE,
-          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+          onClick = { onAddLevel(LiquiditySide.BUY_SIDE, null) },
+          enabled = levels.size < MAX_LIQUIDITY_LEVELS_PER_TRADE,
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+          border = BorderStroke(1.dp, tradeColors.loss),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = tradeColors.loss),
           modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
-            .testTag("of_liq_add_$sideTag"),
+            .testTag("of_liq_add_buy_side"),
         ) {
           Icon(
             imageVector = Icons.Outlined.Add,
@@ -1820,57 +2022,143 @@ private fun LiquiditySideGroupCard(
             modifier = Modifier.size(16.dp),
           )
           Spacer(modifier = Modifier.width(4.dp))
-          Text(text = stringResource(R.string.of_liq_add_level))
+          Text(text = stringResource(LiquiditySide.BUY_SIDE.labelRes))
+        }
+        OutlinedButton(
+          onClick = { onAddLevel(LiquiditySide.SELL_SIDE, null) },
+          enabled = levels.size < MAX_LIQUIDITY_LEVELS_PER_TRADE,
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+          border = BorderStroke(1.dp, tradeColors.profit),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = tradeColors.profit),
+          modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("of_liq_add_sell_side"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Add,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(text = stringResource(LiquiditySide.SELL_SIDE.labelRes))
         }
       }
 
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        if (presets.isNotEmpty()) {
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            presets.forEach { preset ->
-              FilterChip(
-                selected = false,
-                enabled = totalCount < MAX_LIQUIDITY_LEVELS_PER_TRADE,
-                onClick = { onPresetClick(preset) },
-                label = {
-                  Text(
-                    text = "+ ${stringResource(preset.labelRes)}",
-                    style = MaterialTheme.typography.labelMedium,
-                  )
-                },
-                modifier = Modifier.testTag("of_liq_preset_${sideTag}_${preset.name.lowercase()}"),
-              )
-            }
-          }
-        }
-
-        if (groupLevels.isEmpty()) {
-          Text(
-            text = stringResource(R.string.of_liq_empty_group),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+      if (groupedByType.isEmpty()) {
+        Text(
+          text = stringResource(R.string.of_liq_empty_group),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      } else {
+        groupedByType.forEach { (type, groupLevels) ->
+          LiquidityTypeGroupBlock(
+            type = type,
+            groupLevels = groupLevels,
+            chartTimezone = chartTimezone,
+            tradeInstrument = tradeInstrument,
+            includedMismatchedLevelIds = includedMismatchedLevelIds,
+            onRowClick = onRowClick,
+            onToggleIncludeMismatchedLevel = onToggleIncludeMismatchedLevel,
           )
-        } else {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            groupLevels.forEach { (item, level) ->
-              LiquidityLevelRowCard(
-                item = item,
-                level = level,
-                accentColor = accentColor,
-                chartTimezone = chartTimezone,
-                onClick = { onRowClick(item.id) },
-              )
-            }
-          }
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun LiquidityTypeGroupBlock(
+  type: LiquidityLevelType,
+  groupLevels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
+  chartTimezone: String,
+  tradeInstrument: String,
+  includedMismatchedLevelIds: Set<String>,
+  onRowClick: (String) -> Unit,
+  onToggleIncludeMismatchedLevel: (String) -> Unit,
+) {
+  val tradeColors = LocalTradeColors.current
+  var showAll by rememberSaveable(type.name) { mutableStateOf(false) }
+  val visibleLevels = if (showAll || groupLevels.size <= NEAREST_LEVELS_PER_TYPE_LIMIT) {
+    groupLevels
+  } else {
+    groupLevels.take(NEAREST_LEVELS_PER_TYPE_LIMIT)
+  }
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("of_liq_type_group_${type.name.lowercase()}"),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Text(
+        text = stringResource(type.labelRes),
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.weight(1f, fill = false),
+      )
+      Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(999.dp),
+      ) {
+        Text(
+          text = groupLevels.size.toString(),
+          style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.SemiBold,
+            fontFeatureSettings = "tnum",
+          ),
+          color = MaterialTheme.colorScheme.onSecondaryContainer,
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+      }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      visibleLevels.forEach { (item, level) ->
+        val accentColor = when (level.side) {
+          LiquiditySide.BUY_SIDE -> tradeColors.loss
+          LiquiditySide.SELL_SIDE -> tradeColors.profit
+          null -> MaterialTheme.colorScheme.secondary
+        }
+        val mismatchedSymbol = level.symbol?.trim()?.takeIf {
+          it.isNotEmpty() && InstrumentNormalizer.isMismatch(tradeInstrument, it)
+        }
+        LiquidityLevelRowCard(
+          item = item,
+          level = level,
+          accentColor = accentColor,
+          chartTimezone = chartTimezone,
+          mismatchedSymbol = mismatchedSymbol,
+          isIncludedAnyway = item.id in includedMismatchedLevelIds,
+          onToggleIncludeAnyway = { onToggleIncludeMismatchedLevel(item.id) },
+          onClick = { onRowClick(item.id) },
+        )
+      }
+    }
+
+    if (groupLevels.size > NEAREST_LEVELS_PER_TYPE_LIMIT) {
+      TextButton(
+        onClick = { showAll = !showAll },
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+        modifier = Modifier
+          .defaultMinSize(minHeight = 48.dp)
+          .testTag("of_liq_type_toggle_${type.name.lowercase()}"),
+      ) {
+        Text(
+          text = if (showAll) {
+            stringResource(R.string.of_liq_show_nearest_8)
+          } else {
+            stringResource(R.string.of_liq_show_all_count, groupLevels.size)
+          },
+          style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        )
       }
     }
   }
@@ -1883,12 +2171,16 @@ private fun LiquidityLevelRowCard(
   level: LiquidityLevelData,
   accentColor: Color,
   chartTimezone: String,
+  mismatchedSymbol: String? = null,
+  isIncludedAnyway: Boolean = false,
+  onToggleIncludeAnyway: () -> Unit = {},
   onClick: () -> Unit,
 ) {
   val isDraft = item.source == TradeFlowSource.AI_DRAFT
   val tertiary = MaterialTheme.colorScheme.tertiary
   val priceText = formatLiquidityPriceRange(level)
-  val typeLabel = level.levelType?.let { stringResource(it.labelRes) }
+  val sideLabel = level.side?.let { stringResource(it.labelRes) }
+    ?: stringResource(R.string.of_liq_other_group)
   val sizeText = level.size?.let { s ->
     val formatted = OrderFlowNumberParser.formatCompact(s)
     val unitLabel = level.sizeUnit?.let { stringResource(it.labelRes) }
@@ -1947,7 +2239,7 @@ private fun LiquidityLevelRowCard(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Text(
-            text = typeLabel ?: priceText,
+            text = sideLabel,
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = accentColor,
             maxLines = 1,
@@ -1966,6 +2258,15 @@ private fun LiquidityLevelRowCard(
             fontFeatureSettings = "tnum",
           ),
           color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
+
+      if (mismatchedSymbol != null) {
+        InstrumentMismatchActionRow(
+          symbol = mismatchedSymbol,
+          isIncluded = isIncludedAnyway,
+          onToggleInclude = onToggleIncludeAnyway,
+          testTagPrefix = "of_liq_level_${item.id}",
         )
       }
 
@@ -2042,6 +2343,7 @@ private fun ReviewLiquidityDraftsSheet(
   draftLevels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
   confirmedLevelsCount: Int,
   referencePrice: BigDecimal?,
+  tradeInstrument: String,
   aiDraftOrderFlowKeys: Set<String>,
   customFields: List<ObservationFieldDef>,
   valuesByKey: Map<String, OrderFlowInputValue>,
@@ -2056,13 +2358,21 @@ private fun ReviewLiquidityDraftsSheet(
   val remainingSlots = (MAX_LIQUIDITY_LEVELS_PER_TRADE - confirmedLevelsCount).coerceAtLeast(0)
   val defaultLimit = minOf(DEFAULT_REVIEW_LIQUIDITY_SELECT_LIMIT, remainingSlots)
 
-  val (sortedDrafts, defaultSelectedIds) = remember(draftLevels, referencePrice, defaultLimit) {
+  val (sortedDrafts, defaultSelectedIds) = remember(
+    draftLevels,
+    referencePrice,
+    defaultLimit,
+    tradeInstrument,
+  ) {
     LiquidityAutofillMapper.sortDraftsAndSelectNearest(
       draftLevels = draftLevels,
       referencePrice = referencePrice,
       limit = defaultLimit,
+      tradeInstrument = tradeInstrument,
+      skipWithoutSize = true,
     )
   }
+  val skippedNoSizeCount = (draftLevels.size - sortedDrafts.size).coerceAtLeast(0)
   val draftKeys = remember(sortedDrafts) { sortedDrafts.map { it.first.id } }
   var selectedIds by remember(draftKeys, defaultSelectedIds) { mutableStateOf(defaultSelectedIds) }
   var acceptBookmapPrefills by remember(aiDraftOrderFlowKeys) {
@@ -2092,6 +2402,18 @@ private fun ReviewLiquidityDraftsSheet(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+      if (skippedNoSizeCount > 0) {
+        Text(
+          text = pluralStringResource(
+            R.plurals.of_liq_review_skipped_no_size,
+            skippedNoSizeCount,
+            skippedNoSizeCount,
+          ),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.testTag("of_liq_review_skipped_no_size"),
+        )
+      }
 
       sortedDrafts.forEach { (item, level) ->
         val checked = item.id in selectedIds
@@ -2111,6 +2433,9 @@ private fun ReviewLiquidityDraftsSheet(
         }
         val distanceText = LiquidityAutofillMapper.distanceTo(level, referencePrice)?.let { d ->
           "Δ ${TradeCalculator.formatAmount(d)}"
+        }
+        val mismatchedSymbol = level.symbol?.trim()?.takeIf {
+          it.isNotEmpty() && InstrumentNormalizer.isMismatch(tradeInstrument, it)
         }
 
         Surface(
@@ -2138,7 +2463,7 @@ private fun ReviewLiquidityDraftsSheet(
             )
             Column(
               modifier = Modifier.weight(1f),
-              verticalArrangement = Arrangement.spacedBy(3.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2172,6 +2497,12 @@ private fun ReviewLiquidityDraftsSheet(
                     fontFeatureSettings = "tnum",
                   ),
                   color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+              if (mismatchedSymbol != null) {
+                InstrumentMismatchChip(
+                  symbol = mismatchedSymbol,
+                  testTag = "of_liq_review_diff_instrument_${item.id}",
                 )
               }
               val detailParts = listOfNotNull(
@@ -2843,6 +3174,7 @@ internal fun AddEditLiquidityLevelDialog(
               liqSide = initialLevel.liqSide,
               origin = initialLevel.origin,
               notes = notes.trim().ifEmpty { null },
+              symbol = initialLevel.symbol,
             )
             onSave(level)
           },

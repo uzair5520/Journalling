@@ -2360,7 +2360,7 @@ private fun ChartTimezonePickerDialog(
 internal fun FlowNumericTextField(
   value: String,
   onValueChange: (String) -> Unit,
-  label: String,
+  label: String?,
   parseResult: OrderFlowNumberParser.ParseResult,
   modifier: Modifier = Modifier,
   placeholder: String? = null,
@@ -2370,12 +2370,15 @@ internal fun FlowNumericTextField(
 ) {
   val isInvalid = parseResult is OrderFlowNumberParser.ParseResult.Invalid
   val showError = isInvalid && (value.isNotBlank() || forceShowError)
+  val labelSlot: (@Composable () -> Unit)? = label?.let { labelText ->
+    { Text(text = labelText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+  }
   if (debounced) {
     DebouncedOutlinedTextField(
       value = value,
       onCommit = onValueChange,
       resetKey = resetKey,
-      label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+      label = labelSlot,
       placeholder = placeholder?.let { hint -> { Text(text = hint) } },
       isError = showError,
       supportingText = if (showError) {
@@ -2391,7 +2394,7 @@ internal fun FlowNumericTextField(
     OutlinedTextField(
       value = value,
       onValueChange = onValueChange,
-      label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+      label = labelSlot,
       placeholder = placeholder?.let { hint -> { Text(text = hint) } },
       isError = showError,
       supportingText = if (showError) {
