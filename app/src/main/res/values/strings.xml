@@ -1037,4 +1037,9 @@
         <item quantity="one">%1$d level without size skipped</item>
         <item quantity="other">%1$d levels without size skipped</item>
     </plurals>
+    <!-- Forgiving numeric input (Stage FIX-1) -->
+    <string name="numeric_input_hint_numbers_only">Numbers only, for example -50 or 120.5</string>
+    <string name="trade_mistake_impact_loss">Loss</string>
+    <string name="trade_mistake_impact_gain">Gain</string>
+    <string name="trade_photo_custom_dialog_max_length">Maximum 48 characters</string>
 </resources>

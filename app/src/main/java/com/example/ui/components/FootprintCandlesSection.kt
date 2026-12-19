@@ -77,7 +77,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import com.example.model.ForgivingNumberParser
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -2370,41 +2372,72 @@ internal fun FlowNumericTextField(
 ) {
   val isInvalid = parseResult is OrderFlowNumberParser.ParseResult.Invalid
   val showError = isInvalid && (value.isNotBlank() || forceShowError)
+  val hintState = rememberRejectedCharsHint()
   val labelSlot: (@Composable () -> Unit)? = label?.let { labelText ->
     { Text(text = labelText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+  }
+  val supportingSlot: (@Composable () -> Unit)? = when {
+    hintState.isVisible -> {
+      {
+        Text(
+          text = stringResource(R.string.numeric_input_hint_numbers_only),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+    showError -> {
+      { Text(text = stringResource(R.string.of_fp_invalid_number_error)) }
+    }
+    else -> null
   }
   if (debounced) {
     DebouncedOutlinedTextField(
       value = value,
       onCommit = onValueChange,
+      onRawValueChange = { raw ->
+        if (ForgivingNumberParser.sanitize(raw, allowNegative = true, allowSuffixes = true, allowApproxAndPercent = true).hadRejectedChars) {
+          hintState.trigger()
+        }
+      },
+      onFocusLost = { text ->
+        ForgivingNumberParser.expandSuffixOnBlur(text, allowNegative = true)
+      },
       resetKey = resetKey,
       label = labelSlot,
       placeholder = placeholder?.let { hint -> { Text(text = hint) } },
       isError = showError,
-      supportingText = if (showError) {
-        { Text(text = stringResource(R.string.of_fp_invalid_number_error)) }
-      } else {
-        null
-      },
+      supportingText = supportingSlot,
       singleLine = true,
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
       modifier = modifier,
     )
   } else {
+    var isFocused by remember { mutableStateOf(false) }
     OutlinedTextField(
       value = value,
-      onValueChange = onValueChange,
+      onValueChange = { raw ->
+        if (ForgivingNumberParser.sanitize(raw, allowNegative = true, allowSuffixes = true, allowApproxAndPercent = true).hadRejectedChars) {
+          hintState.trigger()
+        }
+        onValueChange(raw)
+      },
       label = labelSlot,
       placeholder = placeholder?.let { hint -> { Text(text = hint) } },
       isError = showError,
-      supportingText = if (showError) {
-        { Text(text = stringResource(R.string.of_fp_invalid_number_error)) }
-      } else {
-        null
-      },
+      supportingText = supportingSlot,
       singleLine = true,
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-      modifier = modifier,
+      modifier = modifier.onFocusChanged { focusState ->
+        val nowFocused = focusState.isFocused
+        if (isFocused && !nowFocused) {
+          val expanded = ForgivingNumberParser.expandSuffixOnBlur(value, allowNegative = true)
+          if (expanded != value) {
+            onValueChange(expanded)
+          }
+        }
+        isFocused = nowFocused
+      },
     )
   }
 }

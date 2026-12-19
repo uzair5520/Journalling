@@ -63,6 +63,7 @@ import com.example.R
 import com.example.data.remote.AutofillCvdShownDto
 import com.example.model.AutofillTimestampCollision
 import com.example.model.BookEventData
+import com.example.model.ForgivingNumberParser
 import com.example.model.BuiltInObservationField
 import com.example.model.CvdPointData
 import com.example.model.CvdSeriesCalculator
@@ -876,12 +877,31 @@ internal fun OrderFlowFieldControl(
 ) {
   when (valueType) {
     ObservationValueType.NUMBER -> {
+      val hintState = rememberRejectedCharsHint()
       DebouncedOutlinedTextField(
         value = currentValue.textValue,
         onCommit = onTextChange,
-        transformInput = { raw -> sanitizeDecimalInput(raw, allowNegative = true) },
+        onRawValueChange = { raw ->
+          if (ForgivingNumberParser.sanitize(raw, allowNegative = true, allowSuffixes = true).hadRejectedChars) {
+            hintState.trigger()
+          }
+        },
+        onFocusLost = { text ->
+          ForgivingNumberParser.expandSuffixOnBlur(text, allowNegative = true)
+        },
         resetKey = resetKey,
         label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingText = if (hintState.isVisible) {
+          {
+            Text(
+              text = stringResource(R.string.numeric_input_hint_numbers_only),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        } else {
+          null
+        },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
         modifier = Modifier

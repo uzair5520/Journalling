@@ -271,59 +271,21 @@ object OrderFlowNumberParser {
   private val MILLION = BigDecimal("1000000")
   private val BILLION = BigDecimal("1000000000")
   private val HUNDRED = BigDecimal("100")
-  private val NUMBER_CORE_REGEX = Regex("^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)$")
 
-  fun parse(raw: String?, allowSuffixes: Boolean = true): ParseResult {
-    val trimmed = raw?.trim().orEmpty()
-    if (trimmed.isEmpty()) return ParseResult.Empty
-
-    var cleaned = trimmed
-      .replace('\u2212', '-') // Unicode minus −
-      .replace('\u2013', '-') // En dash –
-      .replace('\u2014', '-') // Em dash —
-      .replace(",", "")
-      .replace(" ", "")
-
-    while (cleaned.startsWith("\u2248") || cleaned.startsWith("~")) {
-      cleaned = cleaned.drop(1)
+  fun parse(raw: String?, allowSuffixes: Boolean = true): ParseResult =
+    when (
+      val parsed = ForgivingNumberParser.parse(
+        raw = raw,
+        allowNegative = true,
+        allowSuffixes = allowSuffixes,
+        allowApproxAndPercent = true,
+      )
+    ) {
+      ForgivingNumberParser.ParseResult.Empty -> ParseResult.Empty
+      ForgivingNumberParser.ParseResult.Invalid -> ParseResult.Invalid
+      is ForgivingNumberParser.ParseResult.Valid ->
+        ParseResult.Valid(value = parsed.value, wasRoundedUnit = parsed.wasRoundedUnit)
     }
-
-    if (cleaned.endsWith("%")) {
-      cleaned = cleaned.dropLast(1)
-    }
-
-    if (cleaned.isEmpty()) return ParseResult.Invalid
-
-    var multiplier = BigDecimal.ONE
-    var wasRoundedUnit = false
-    if (allowSuffixes && cleaned.length >= 2) {
-      val suffix = cleaned.last().uppercaseChar()
-      val suffixMultiplier = when (suffix) {
-        'K' -> THOUSAND
-        'M' -> MILLION
-        'B' -> BILLION
-        else -> null
-      }
-      if (suffixMultiplier != null) {
-        multiplier = suffixMultiplier
-        wasRoundedUnit = suffix == 'K' || suffix == 'M'
-        cleaned = cleaned.dropLast(1)
-      }
-    }
-
-    if (!NUMBER_CORE_REGEX.matches(cleaned)) {
-      return ParseResult.Invalid
-    }
-
-    val base = runCatching { BigDecimal(cleaned) }.getOrNull() ?: return ParseResult.Invalid
-    val scaled = base.multiply(multiplier).stripTrailingZeros()
-    val normalized = when {
-      scaled.compareTo(BigDecimal.ZERO) == 0 -> BigDecimal.ZERO
-      scaled.scale() < 0 -> scaled.setScale(0)
-      else -> scaled
-    }
-    return ParseResult.Valid(value = normalized, wasRoundedUnit = wasRoundedUnit)
-  }
 
   fun parseDecimal(raw: String?, allowSuffixes: Boolean = true): BigDecimal? =
     (parse(raw, allowSuffixes) as? ParseResult.Valid)?.value

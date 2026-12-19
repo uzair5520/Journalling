@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AssetClass
+import com.example.model.ForgivingNumberParser
 import com.example.model.STANDARD_TRADE_EMOTIONS
 import com.example.model.STANDARD_TRADE_MISTAKES
 import com.example.model.TradeCalculator
@@ -550,6 +551,7 @@ fun TradeExecutionSectionContent(
       resetKey = formResetKey,
       label = stringResource(R.string.trade_field_size),
       allowNegative = false,
+      allowSuffixes = true,
       modifier = Modifier
         .weight(1f)
         .testTag("trade_size_input"),
@@ -594,6 +596,7 @@ fun TradeExecutionSectionContent(
       resetKey = formResetKey,
       label = stringResource(R.string.trade_field_fees),
       allowNegative = false,
+      allowSuffixes = true,
       modifier = Modifier
         .weight(1f)
         .testTag("trade_fees_input"),
@@ -622,6 +625,7 @@ fun TradeExecutionSectionContent(
     resetKey = formResetKey,
     label = stringResource(R.string.trade_field_account_size),
     allowNegative = false,
+    allowSuffixes = true,
     modifier = Modifier
       .fillMaxWidth()
       .testTag("trade_account_size_input"),
@@ -667,6 +671,7 @@ fun TradeExecutionSectionContent(
       resetKey = formResetKey,
       label = stringResource(R.string.trade_field_manual_gross_pnl),
       allowNegative = true,
+      allowSuffixes = true,
       modifier = Modifier
         .fillMaxWidth()
         .testTag("trade_manual_gross_pnl_input"),
@@ -1282,16 +1287,51 @@ fun TradeReviewSectionContent(
     }
   }
 
-  DecimalInputField(
-    value = state.mistakeImpactText,
-    onValueChange = { v -> onUpdate { it.copy(mistakeImpactText = v) } },
-    resetKey = formResetKey,
-    label = stringResource(R.string.trade_field_mistake_impact),
-    allowNegative = true,
-    modifier = Modifier
-      .fillMaxWidth()
-      .testTag("trade_mistake_impact_input"),
-  )
+  Column(
+    modifier = Modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(
+      text = stringResource(R.string.trade_field_mistake_impact),
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SingleChoiceSegmentedButtonRow(
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("trade_mistake_impact_sign_toggle"),
+    ) {
+      SegmentedButton(
+        selected = state.mistakeImpactIsLoss,
+        onClick = { onUpdate { it.copy(mistakeImpactIsLoss = true) } },
+        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+        label = { Text(text = stringResource(R.string.trade_mistake_impact_loss)) },
+        modifier = Modifier
+          .defaultMinSize(minHeight = 48.dp)
+          .testTag("trade_mistake_impact_loss"),
+      )
+      SegmentedButton(
+        selected = !state.mistakeImpactIsLoss,
+        onClick = { onUpdate { it.copy(mistakeImpactIsLoss = false) } },
+        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+        label = { Text(text = stringResource(R.string.trade_mistake_impact_gain)) },
+        modifier = Modifier
+          .defaultMinSize(minHeight = 48.dp)
+          .testTag("trade_mistake_impact_gain"),
+      )
+    }
+    DecimalInputField(
+      value = state.mistakeImpactText,
+      onValueChange = { v -> onUpdate { it.copy(mistakeImpactText = v) } },
+      resetKey = formResetKey,
+      label = stringResource(R.string.trade_field_mistake_impact),
+      allowNegative = false,
+      allowSuffixes = true,
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("trade_mistake_impact_input"),
+    )
+  }
 
   DebouncedOutlinedTextField(
     value = state.dailyRiskLimitStatus,
@@ -1324,37 +1364,42 @@ private fun DecimalInputField(
   resetKey: Any,
   label: String,
   allowNegative: Boolean,
+  allowSuffixes: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
+  val hintState = rememberRejectedCharsHint()
   DebouncedOutlinedTextField(
     value = value,
     onCommit = onValueChange,
+    onRawValueChange = { raw ->
+      if (ForgivingNumberParser.sanitize(raw, allowNegative = allowNegative, allowSuffixes = allowSuffixes).hadRejectedChars) {
+        hintState.trigger()
+      }
+    },
+    onFocusLost = if (allowSuffixes) {
+      { text -> ForgivingNumberParser.expandSuffixOnBlur(text, allowNegative = allowNegative) }
+    } else {
+      null
+    },
     resetKey = resetKey,
-    transformInput = { raw -> sanitizeDecimalInput(raw, allowNegative) },
     label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    supportingText = if (hintState.isVisible) {
+      {
+        Text(
+          text = stringResource(R.string.numeric_input_hint_numbers_only),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    } else {
+      null
+    },
     singleLine = true,
     keyboardOptions = KeyboardOptions(
       keyboardType = if (allowNegative) KeyboardType.Text else KeyboardType.Decimal,
     ),
     modifier = modifier,
   )
-}
-
-internal fun sanitizeDecimalInput(raw: String, allowNegative: Boolean): String {
-  val trimmed = raw.replace(" ", "")
-  val result = StringBuilder(trimmed.length)
-  var hasDot = false
-  for (ch in trimmed) {
-    when {
-      ch in '0'..'9' -> result.append(ch)
-      ch == '.' && !hasDot -> {
-        hasDot = true
-        result.append(ch)
-      }
-      ch == '-' && allowNegative && result.isEmpty() -> result.append(ch)
-    }
-  }
-  return result.toString()
 }
 
 @Composable

@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -36,6 +37,43 @@ class TextFlushRegistry {
 
 val LocalTextFlushRegistry = staticCompositionLocalOf<TextFlushRegistry?> { null }
 
+/**
+ * Holds transient state for the 3-second "Numbers only, for example -50 or 120.5" hint.
+ * Calling [trigger] restarts the 3-second countdown cleanly.
+ */
+class RejectedCharsHintState internal constructor(
+  private val onTrigger: () -> Unit,
+  val isVisibleProvider: () -> Boolean,
+) {
+  val isVisible: Boolean
+    get() = isVisibleProvider()
+
+  fun trigger() {
+    onTrigger()
+  }
+}
+
+@Composable
+fun rememberRejectedCharsHint(durationMs: Long = 3_000L): RejectedCharsHintState {
+  var token by remember { mutableIntStateOf(0) }
+  var visible by remember { mutableStateOf(false) }
+
+  LaunchedEffect(token) {
+    if (token > 0) {
+      visible = true
+      delay(durationMs)
+      visible = false
+    }
+  }
+
+  return remember {
+    RejectedCharsHintState(
+      onTrigger = { token += 1 },
+      isVisibleProvider = { visible },
+    )
+  }
+}
+
 @Composable
 fun DebouncedOutlinedTextField(
   value: String,
@@ -43,6 +81,8 @@ fun DebouncedOutlinedTextField(
   modifier: Modifier = Modifier,
   resetKey: Any = 0,
   transformInput: (String) -> String = { it },
+  onRawValueChange: ((String) -> Unit)? = null,
+  onFocusLost: ((String) -> String?)? = null,
   debounceMs: Long = 280L,
   label: (@Composable () -> Unit)? = null,
   placeholder: (@Composable () -> Unit)? = null,
@@ -57,6 +97,8 @@ fun DebouncedOutlinedTextField(
 ) {
   val currentCommit by rememberUpdatedState(onCommit)
   val currentTransform by rememberUpdatedState(transformInput)
+  val currentOnRawValueChange by rememberUpdatedState(onRawValueChange)
+  val currentOnFocusLost by rememberUpdatedState(onFocusLost)
   val registry = LocalTextFlushRegistry.current
 
   var localText by remember { mutableStateOf(value) }
@@ -117,6 +159,7 @@ fun DebouncedOutlinedTextField(
   OutlinedTextField(
     value = localText,
     onValueChange = { raw ->
+      currentOnRawValueChange?.invoke(raw)
       val transformed = currentTransform(raw)
       localText = transformed
       pendingCommit = transformed != lastCommitted
@@ -134,6 +177,10 @@ fun DebouncedOutlinedTextField(
     modifier = modifier.onFocusChanged { focusState ->
       val nowFocused = focusState.isFocused
       if (isFocused && !nowFocused) {
+        val replaced = currentOnFocusLost?.invoke(localText)
+        if (replaced != null && replaced != localText) {
+          localText = replaced
+        }
         flushNow()
       }
       isFocused = nowFocused

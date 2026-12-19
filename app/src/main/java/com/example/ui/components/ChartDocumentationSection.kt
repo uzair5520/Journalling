@@ -289,15 +289,28 @@ fun ChartDocumentationSectionContent(
 
   if (showCustomCategoryDialog) {
     val trimmedLabel = customCategoryInput.trim()
+    val exceedsMaxLength = customCategoryInput.length > 48
     AlertDialog(
       onDismissRequest = { showCustomCategoryDialog = false },
       title = { Text(text = stringResource(R.string.trade_photo_custom_dialog_title)) },
       text = {
         OutlinedTextField(
           value = customCategoryInput,
-          onValueChange = { if (it.length <= 48) customCategoryInput = it },
+          onValueChange = { customCategoryInput = it },
           label = { Text(text = stringResource(R.string.trade_photo_custom_dialog_label)) },
           placeholder = { Text(text = stringResource(R.string.trade_photo_custom_dialog_hint)) },
+          isError = exceedsMaxLength,
+          supportingText = if (exceedsMaxLength) {
+            {
+              Text(
+                text = stringResource(R.string.trade_photo_custom_dialog_max_length),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          } else {
+            null
+          },
           singleLine = true,
           keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
           modifier = Modifier
@@ -307,7 +320,7 @@ fun ChartDocumentationSectionContent(
       },
       confirmButton = {
         TextButton(
-          enabled = trimmedLabel.isNotEmpty() && !isProcessingPhoto,
+          enabled = trimmedLabel.isNotEmpty() && !exceedsMaxLength && !isProcessingPhoto,
           onClick = {
             showCustomCategoryDialog = false
             customCategoryInput = ""

@@ -57,13 +57,12 @@ object TradeCalculator {
   private const val PNL_SCALE = 6
   private val HUNDRED = BigDecimal("100")
 
-  fun parseDecimal(raw: String?): BigDecimal? {
-    val cleaned = raw?.trim().orEmpty().replace(",", "")
-    if (cleaned.isEmpty() || cleaned == "." || cleaned == "-" || cleaned == "+" || cleaned == "-." || cleaned == "+.") {
-      return null
-    }
-    return runCatching { BigDecimal(cleaned) }.getOrNull()
-  }
+  fun parseDecimal(raw: String?): BigDecimal? =
+    ForgivingNumberParser.parseDecimal(
+      raw = raw,
+      allowNegative = true,
+      allowSuffixes = true,
+    )
 
   /**
    * Parses an optional field that has a numeric default when left blank,

@@ -14,6 +14,7 @@ import com.example.data.remote.AutofillCvdShownDto
 import com.example.model.AssetClass
 import com.example.model.AutofillTimestampCollision
 import com.example.model.BookEventData
+import com.example.model.ForgivingNumberParser
 import com.example.model.CvdPointData
 import com.example.model.CvdSeriesCalculator
 import com.example.model.FootprintAutofillMapper
@@ -185,6 +186,7 @@ data class TradeDraftDto(
   val executionNotes: String = "",
   val mistakes: List<String> = emptyList(),
   val mistakeImpactText: String = "",
+  val mistakeImpactIsLoss: Boolean = true,
   val dailyRiskLimitStatus: String = "",
   val postTradeEmotion: String = "",
   val didWell: String = "",
@@ -275,6 +277,7 @@ data class TradeFormState(
   val executionNotes: String = "",
   val mistakes: List<String> = emptyList(),
   val mistakeImpactText: String = "",
+  val mistakeImpactIsLoss: Boolean = true,
   val dailyRiskLimitStatus: String = "",
   val postTradeEmotion: String = "",
   val didWell: String = "",
@@ -414,6 +417,7 @@ data class TradeFormState(
   fun toReviewSectionState(): TradeReviewSectionState = TradeReviewSectionState(
     mistakes = mistakes,
     mistakeImpactText = mistakeImpactText,
+    mistakeImpactIsLoss = mistakeImpactIsLoss,
     dailyRiskLimitStatus = dailyRiskLimitStatus,
     mistakesRootCause = mistakesRootCause,
   )
@@ -518,6 +522,7 @@ data class TradeFormState(
     executionNotes = executionNotes,
     mistakes = mistakes,
     mistakeImpactText = mistakeImpactText,
+    mistakeImpactIsLoss = mistakeImpactIsLoss,
     dailyRiskLimitStatus = dailyRiskLimitStatus,
     postTradeEmotion = postTradeEmotion,
     didWell = didWell,
@@ -695,7 +700,8 @@ data class TradeFormState(
         overtrading = trade.overtrading,
         executionNotes = trade.executionNotes.orEmpty(),
         mistakes = trade.mistakes,
-        mistakeImpactText = TradeCalculator.normalizeForStorage(trade.mistakeImpact).orEmpty(),
+        mistakeImpactText = ForgivingNumberParser.splitMistakeImpact(trade.mistakeImpact).second,
+        mistakeImpactIsLoss = ForgivingNumberParser.splitMistakeImpact(trade.mistakeImpact).first,
         dailyRiskLimitStatus = trade.dailyRiskLimitStatus.orEmpty(),
         postTradeEmotion = trade.postTradeEmotion.orEmpty(),
         didWell = trade.didWell.orEmpty(),
@@ -774,7 +780,18 @@ data class TradeFormState(
       overtrading = dto.overtrading,
       executionNotes = dto.executionNotes,
       mistakes = dto.mistakes,
-      mistakeImpactText = dto.mistakeImpactText,
+      mistakeImpactText = run {
+        val parsed = ForgivingNumberParser.parseDecimal(dto.mistakeImpactText, allowNegative = true, allowSuffixes = true)
+        if (parsed != null && parsed.compareTo(BigDecimal.ZERO) < 0) {
+          TradeCalculator.normalizeForStorage(parsed.abs()).orEmpty()
+        } else {
+          dto.mistakeImpactText
+        }
+      },
+      mistakeImpactIsLoss = run {
+        val parsed = ForgivingNumberParser.parseDecimal(dto.mistakeImpactText, allowNegative = true, allowSuffixes = true)
+        if (parsed != null && parsed.compareTo(BigDecimal.ZERO) < 0) true else dto.mistakeImpactIsLoss
+      },
       dailyRiskLimitStatus = dto.dailyRiskLimitStatus,
       postTradeEmotion = dto.postTradeEmotion,
       didWell = dto.didWell,
@@ -923,6 +940,7 @@ data class TradePsychSectionState(
 data class TradeReviewSectionState(
   val mistakes: List<String> = emptyList(),
   val mistakeImpactText: String = "",
+  val mistakeImpactIsLoss: Boolean = true,
   val dailyRiskLimitStatus: String = "",
   val mistakesRootCause: String = "",
 )
@@ -2199,7 +2217,10 @@ class TradeViewModel(
           overtrading = state.overtrading,
           executionNotes = state.executionNotes.trim().ifEmpty { null },
           mistakes = state.mistakes,
-          mistakeImpact = TradeCalculator.parseDecimal(state.mistakeImpactText),
+          mistakeImpact = ForgivingNumberParser.resolveMistakeImpact(
+            rawAmount = state.mistakeImpactText,
+            isLoss = state.mistakeImpactIsLoss,
+          ),
           dailyRiskLimitStatus = state.dailyRiskLimitStatus.trim().ifEmpty { null },
           postTradeEmotion = state.postTradeEmotion.trim().ifEmpty { null },
           planFollowed = state.planFollowed,

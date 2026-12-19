@@ -95,6 +95,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "liquiditySnapshotDrafts",
     "liquidityAutofillWarnings",
     "liquidityReferenceLastPriceText",
+    "mistakeImpactIsLoss",
   )
 
   private val draftValueOptions: JsonReader.Options = JsonReader.Options.of(
@@ -187,6 +188,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     var executionNotes = ""
     var mistakes: List<String> = emptyList()
     var mistakeImpactText = ""
+    var mistakeImpactIsLoss = true
     var dailyRiskLimitStatus = ""
     var postTradeEmotion = ""
     var didWell = ""
@@ -367,6 +369,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
         76 -> liquiditySnapshotDrafts = readSnapshotDraftList(reader)
         77 -> liquidityAutofillWarnings = readStringList(reader)
         78 -> liquidityReferenceLastPriceText = readNullableString(reader)
+        79 -> mistakeImpactIsLoss = readNullableBoolean(reader) ?: true
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -419,6 +422,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       executionNotes = executionNotes,
       mistakes = mistakes,
       mistakeImpactText = mistakeImpactText,
+      mistakeImpactIsLoss = mistakeImpactIsLoss,
       dailyRiskLimitStatus = dailyRiskLimitStatus,
       postTradeEmotion = postTradeEmotion,
       didWell = didWell,
@@ -620,6 +624,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     value.liquidityAutofillWarnings.forEach { writer.value(it) }
     writer.endArray()
     writer.name("liquidityReferenceLastPriceText").value(value.liquidityReferenceLastPriceText)
+    writer.name("mistakeImpactIsLoss").value(value.mistakeImpactIsLoss)
     writer.endObject()
   }
 
