@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.example.model.AnnotationCodec
 import com.example.model.TradePhoto
 import com.example.model.TradePhotoCategory
 
@@ -36,6 +37,8 @@ data class TradePhotoEntity(
   val updatedAt: Long,
   @ColumnInfo(name = "is_deleted")
   val isDeleted: Boolean = false,
+  @ColumnInfo(name = "annotations", defaultValue = "[]")
+  val annotations: String = AnnotationCodec.EMPTY_JSON,
 )
 
 fun TradePhotoEntity.toDomain(): TradePhoto {
@@ -50,6 +53,7 @@ fun TradePhotoEntity.toDomain(): TradePhoto {
     filePath = filePath,
     updatedAt = updatedAt,
     isDeleted = isDeleted,
+    annotations = AnnotationCodec.normalizeJson(annotations),
   )
 }
 
@@ -63,4 +67,5 @@ fun TradePhoto.toEntity(): TradePhotoEntity = TradePhotoEntity(
   filePath = filePath,
   updatedAt = updatedAt,
   isDeleted = isDeleted,
+  annotations = AnnotationCodec.normalizeJson(annotations),
 )

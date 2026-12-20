@@ -1,6 +1,7 @@
 package com.example.ui
 
 import com.example.data.remote.AutofillCvdShownDto
+import com.example.model.AnnotationCodec
 import com.example.model.AutofillTimestampCollision
 import com.example.model.FootprintCandleCodec
 import com.example.model.KARACHI_ZONE_ID
@@ -114,6 +115,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     "takenTimeMillis",
     "filePath",
     "updatedAt",
+    "annotations",
   )
 
   private val flowItemDraftOptions: JsonReader.Options = JsonReader.Options.of(
@@ -543,6 +545,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       writer.name("takenTimeMillis").value(photo.takenTimeMillis)
       writer.name("filePath").value(photo.filePath)
       writer.name("updatedAt").value(photo.updatedAt)
+      writer.name("annotations").value(AnnotationCodec.normalizeJson(photo.annotations))
       writer.endObject()
     }
     writer.endArray()
@@ -664,6 +667,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
     var takenTimeMillis: Long? = null
     var filePath: String? = null
     var updatedAt: Long? = null
+    var annotations = AnnotationCodec.EMPTY_JSON
 
     reader.beginObject()
     while (reader.hasNext()) {
@@ -676,6 +680,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
         5 -> takenTimeMillis = readNullableLong(reader)
         6 -> filePath = readNullableString(reader)
         7 -> updatedAt = readNullableLong(reader)
+        8 -> annotations = AnnotationCodec.normalizeJson(readNullableString(reader))
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -698,6 +703,7 @@ internal object TradeDraftJsonAdapter : JsonAdapter<TradeDraftDto>() {
       takenTimeMillis = validTime,
       filePath = validPath,
       updatedAt = validUpdatedAt,
+      annotations = annotations,
     )
   }
 

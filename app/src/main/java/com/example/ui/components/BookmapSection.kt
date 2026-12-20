@@ -77,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.AnnotationCodec
 import com.example.model.BookEventData
 import com.example.model.BookEventSide
 import com.example.model.BookEventTimelineBuilder
@@ -160,6 +161,7 @@ fun BookmapSection(
   onAppendSnapshot: (String) -> Unit,
   onDismissSnapshot: (String) -> Unit,
   onDeleteSavedSnapshot: (String) -> Unit,
+  onSavePhotoAnnotations: (String, String) -> Unit = { _, _ -> },
 ) {
   val tradeColors = LocalTradeColors.current
   val flushRegistry = LocalTextFlushRegistry.current
@@ -446,6 +448,8 @@ fun BookmapSection(
     ZoomableTradePhotoDialog(
       photo = viewingPhoto,
       onDismiss = { viewerPhotoId = null },
+      allTradePhotos = screenshots,
+      onSaveAnnotations = { json -> onSavePhotoAnnotations(viewingPhoto.id, json) },
     )
   }
 }
@@ -598,6 +602,7 @@ private fun BookmapScreenshotsStripCard(
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           items(screenshots, key = { it.id }) { photo ->
+            val marks = remember(photo.annotations) { AnnotationCodec.decode(photo.annotations) }
             Box(
               modifier = Modifier
                 .size(width = 104.dp, height = 78.dp)
@@ -614,9 +619,25 @@ private fun BookmapScreenshotsStripCard(
                 contentDescription = stringResource(R.string.trade_photo_open_viewer_cd),
                 modifier = Modifier.fillMaxSize(),
               )
+              if (marks.isNotEmpty()) {
+                val thumbAspectRatio = rememberImageAspectRatio(photo.filePath, photo.updatedAt)
+                AnnotationOverlayCanvas(
+                  marks = marks,
+                  imageAspectRatio = thumbAspectRatio,
+                  cropToFill = true,
+                  compact = true,
+                  modifier = Modifier.fillMaxSize(),
+                )
+                AnnotatedThumbnailBadge(
+                  modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .testTag("of_bm_screenshot_annotated_badge_${photo.id}"),
+                )
+              }
               Surface(
                 modifier = Modifier
-                  .align(Alignment.TopStart)
+                  .align(Alignment.BottomStart)
                   .padding(4.dp),
                 color = Color.Black.copy(alpha = 0.65f),
                 shape = RoundedCornerShape(4.dp),

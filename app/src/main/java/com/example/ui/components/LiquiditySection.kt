@@ -1624,7 +1624,7 @@ private data class LadderTapZone(
 )
 
 @Composable
-private fun LiquidityLadderCanvas(
+internal fun LiquidityLadderCanvas(
   pricedLevels: List<Pair<TradeFlowItem, LiquidityLevelData>>,
   domainMin: Double,
   domainMax: Double,

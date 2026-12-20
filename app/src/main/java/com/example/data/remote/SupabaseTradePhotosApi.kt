@@ -1,5 +1,10 @@
 package com.example.data.remote
 
+import com.example.model.AnnotationCodec
+import com.example.model.AnnotationColor
+import com.example.model.AnnotationMark
+import com.example.model.AnnotationType
+import com.example.model.NormalizedPoint
 import com.example.model.TradePhoto
 import com.example.model.TradePhotoCategory
 import com.squareup.moshi.JsonAdapter
@@ -15,7 +20,7 @@ import retrofit2.http.POST
 import retrofit2.http.Query
 
 private const val TRADE_PHOTOS_SELECT_COLUMNS =
-  "id,trade_id,category,custom_label,description,taken_time_millis,file_path,updated_at,is_deleted"
+  "id,trade_id,category,custom_label,description,taken_time_millis,file_path,updated_at,is_deleted,annotations"
 
 interface SupabaseTradePhotosApi {
   @GET("rest/v1/trade_photos")
@@ -51,6 +56,7 @@ data class RemoteTradePhotoDto(
   val file_path: String,
   val updated_at: Long,
   val is_deleted: Boolean = false,
+  val annotations: String = AnnotationCodec.EMPTY_JSON,
 )
 
 object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
@@ -64,7 +70,23 @@ object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
     "file_path",
     "updated_at",
     "is_deleted",
+    "annotations",
   )
+
+  private val markOptions = JsonReader.Options.of(
+    "type",
+    "x1",
+    "y1",
+    "x2",
+    "y2",
+    "text",
+    "color",
+    "label",
+    "price",
+    "points",
+  )
+
+  private val pointOptions = JsonReader.Options.of("x", "y")
 
   override fun fromJson(reader: JsonReader): RemoteTradePhotoDto {
     var id: String? = null
@@ -76,6 +98,7 @@ object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
     var filePath: String? = null
     var updatedAt: Long? = null
     var isDeleted = false
+    var annotations = AnnotationCodec.EMPTY_JSON
 
     reader.beginObject()
     while (reader.hasNext()) {
@@ -89,6 +112,7 @@ object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
         6 -> filePath = reader.readNullableString()
         7 -> updatedAt = reader.readNullableLong()
         8 -> isDeleted = reader.readNullableBoolean() ?: false
+        9 -> annotations = reader.readAnnotationsJson()
         else -> {
           reader.skipName()
           reader.skipValue()
@@ -107,6 +131,7 @@ object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
       file_path = filePath ?: "",
       updated_at = updatedAt ?: throw JsonDataException("Missing required field 'updated_at'"),
       is_deleted = isDeleted,
+      annotations = AnnotationCodec.normalizeJson(annotations),
     )
   }
 
@@ -128,15 +153,167 @@ object RemoteTradePhotoDtoJsonAdapter : JsonAdapter<RemoteTradePhotoDto>() {
       writer.name("file_path").value(value.file_path)
       writer.name("updated_at").value(value.updated_at)
       writer.name("is_deleted").value(value.is_deleted)
+      // Supabase column is JSON: always send a JSON array, never null and never a string.
+      writer.name("annotations")
+      writer.beginArray()
+      for (mark in AnnotationCodec.decode(value.annotations)) {
+        writeAnnotationMark(writer, mark)
+      }
+      writer.endArray()
       writer.endObject()
     } finally {
       writer.serializeNulls = previousSerializeNulls
     }
   }
 
+  private fun writeAnnotationMark(writer: JsonWriter, raw: AnnotationMark) {
+    val mark = raw.normalized()
+    writer.beginObject()
+    writer.name("type").value(mark.type.wire)
+    writer.name("x1").value(mark.x1.toDouble())
+    writer.name("y1").value(mark.y1.toDouble())
+    writer.name("x2").value(mark.x2.toDouble())
+    writer.name("y2").value(mark.y2.toDouble())
+    writer.name("text").value(mark.text)
+    writer.name("color").value(mark.color.wire)
+    writer.name("label").value(mark.label)
+    writer.name("price").value(mark.price)
+    if (mark.type == AnnotationType.FREEHAND && mark.points.isNotEmpty()) {
+      writer.name("points")
+      writer.beginArray()
+      for (pt in mark.points) {
+        writer.beginObject()
+        writer.name("x").value(pt.x.toDouble())
+        writer.name("y").value(pt.y.toDouble())
+        writer.endObject()
+      }
+      writer.endArray()
+    }
+    writer.endObject()
+  }
+
+  private fun JsonReader.readAnnotationsJson(): String = when (peek()) {
+    JsonReader.Token.NULL -> {
+      nextNull<Unit>()
+      AnnotationCodec.EMPTY_JSON
+    }
+    JsonReader.Token.STRING -> AnnotationCodec.normalizeJson(nextString())
+    JsonReader.Token.BEGIN_ARRAY -> {
+      val marks = mutableListOf<AnnotationMark>()
+      beginArray()
+      while (hasNext()) {
+        if (peek() == JsonReader.Token.BEGIN_OBJECT) {
+          readAnnotationMark()?.let(marks::add)
+        } else {
+          skipValue()
+        }
+      }
+      endArray()
+      AnnotationCodec.encode(marks)
+    }
+    else -> {
+      skipValue()
+      AnnotationCodec.EMPTY_JSON
+    }
+  }
+
+  private fun JsonReader.readAnnotationMark(): AnnotationMark? {
+    var typeRaw: String? = null
+    var x1: Float? = null
+    var y1: Float? = null
+    var x2: Float? = null
+    var y2: Float? = null
+    var text: String? = null
+    var colorRaw: String? = null
+    var label: String? = null
+    var price: String? = null
+    var points: List<NormalizedPoint> = emptyList()
+
+    beginObject()
+    while (hasNext()) {
+      when (selectName(markOptions)) {
+        0 -> typeRaw = readNullableString()
+        1 -> x1 = readNullableDouble()?.toFloat()
+        2 -> y1 = readNullableDouble()?.toFloat()
+        3 -> x2 = readNullableDouble()?.toFloat()
+        4 -> y2 = readNullableDouble()?.toFloat()
+        5 -> text = readNullableString()
+        6 -> colorRaw = readNullableString()
+        7 -> label = readNullableString()
+        8 -> price = readNullableString()
+        9 -> points = readPointList()
+        else -> {
+          skipName()
+          skipValue()
+        }
+      }
+    }
+    endObject()
+
+    val type = AnnotationType.fromWire(typeRaw) ?: return null
+    val startX = x1 ?: return null
+    val startY = y1 ?: return null
+    return AnnotationMark(
+      type = type,
+      x1 = startX,
+      y1 = startY,
+      x2 = x2 ?: startX,
+      y2 = y2 ?: startY,
+      text = text,
+      color = AnnotationColor.fromWire(colorRaw),
+      label = label,
+      price = price,
+      points = points,
+    ).normalized()
+  }
+
+  private fun JsonReader.readPointList(): List<NormalizedPoint> {
+    if (peek() != JsonReader.Token.BEGIN_ARRAY) {
+      skipValue()
+      return emptyList()
+    }
+    val out = mutableListOf<NormalizedPoint>()
+    beginArray()
+    while (hasNext()) {
+      if (peek() == JsonReader.Token.BEGIN_OBJECT) {
+        var px: Float? = null
+        var py: Float? = null
+        beginObject()
+        while (hasNext()) {
+          when (selectName(pointOptions)) {
+            0 -> px = readNullableDouble()?.toFloat()
+            1 -> py = readNullableDouble()?.toFloat()
+            else -> {
+              skipName()
+              skipValue()
+            }
+          }
+        }
+        endObject()
+        if (px != null && py != null) {
+          out += NormalizedPoint(px, py).clamped()
+        }
+      } else {
+        skipValue()
+      }
+    }
+    endArray()
+    return out
+  }
+
   private fun JsonReader.readNullableString(): String? = when (peek()) {
     JsonReader.Token.NULL -> nextNull()
     JsonReader.Token.STRING, JsonReader.Token.NUMBER, JsonReader.Token.BOOLEAN -> nextString()
+    else -> {
+      skipValue()
+      null
+    }
+  }
+
+  private fun JsonReader.readNullableDouble(): Double? = when (peek()) {
+    JsonReader.Token.NULL -> nextNull()
+    JsonReader.Token.NUMBER, JsonReader.Token.STRING ->
+      runCatching { nextString().trim().toDouble() }.getOrNull()?.takeIf { it.isFinite() }
     else -> {
       skipValue()
       null
@@ -176,6 +353,7 @@ fun RemoteTradePhotoDto.toDomain(localFilePath: String): TradePhoto {
     filePath = localFilePath,
     updatedAt = updated_at,
     isDeleted = is_deleted,
+    annotations = AnnotationCodec.normalizeJson(annotations),
   )
 }
 
@@ -189,4 +367,5 @@ fun TradePhoto.toRemoteDto(storagePath: String): RemoteTradePhotoDto = RemoteTra
   file_path = storagePath,
   updated_at = updatedAt,
   is_deleted = isDeleted,
+  annotations = AnnotationCodec.normalizeJson(annotations),
 )

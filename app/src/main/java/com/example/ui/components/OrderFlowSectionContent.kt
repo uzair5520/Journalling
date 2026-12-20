@@ -83,6 +83,7 @@ import com.example.model.OrderFlowInputValue
 import com.example.model.TradeFlowItem
 import com.example.model.TradeFlowSource
 import com.example.model.TradePhoto
+import com.example.model.TradePhotoCategory
 import com.example.model.TradeSessionClassifier
 import com.example.ui.FootprintAutofillErrorKind
 import java.math.BigDecimal
@@ -100,6 +101,7 @@ fun OrderFlowSectionContent(
   tradeDateMillis: Long,
   entryTimeMillis: Long?,
   exitTimeMillis: Long? = null,
+  tradePhotos: List<TradePhoto> = emptyList(),
   bookmapDomPhotos: List<TradePhoto> = emptyList(),
   isCvdEntryOverridden: Boolean,
   isCvdExitOverridden: Boolean,
@@ -154,6 +156,7 @@ fun OrderFlowSectionContent(
   onSaveBookEvent: (String?, BookEventData) -> Unit = { _, _ -> },
   onDeleteBookEvent: (String) -> Unit = {},
   onBookEventLimitReached: () -> Unit = {},
+  onSavePhotoAnnotations: (String, String) -> Unit = { _, _ -> },
 ) {
   val customBySection = remember(customFieldDefs) {
     customFieldDefs.groupBy { it.section }
@@ -204,6 +207,20 @@ fun OrderFlowSectionContent(
     restingWalls.count { it.first.source != TradeFlowSource.AI_DRAFT }
   }
   val bookmapSnapshotsCount = bookmapSnapshots.size
+  val footprintPhotos = remember(tradePhotos) {
+    tradePhotos.filter { !it.isDeleted && it.category == TradePhotoCategory.FOOTPRINT }
+  }
+  val cvdDeltaPhotos = remember(tradePhotos) {
+    tradePhotos.filter {
+      !it.isDeleted && (it.category == TradePhotoCategory.CVD || it.category == TradePhotoCategory.DELTA)
+    }
+  }
+  val volumeProfilePhotos = remember(tradePhotos) {
+    tradePhotos.filter { !it.isDeleted && it.category == TradePhotoCategory.VOLUME_PROFILE }
+  }
+  val liquidityHeatmapPhotos = remember(tradePhotos) {
+    tradePhotos.filter { !it.isDeleted && it.category == TradePhotoCategory.LIQUIDITY_HEATMAP }
+  }
 
   Column(
     modifier = Modifier.fillMaxWidth(),
@@ -256,7 +273,12 @@ fun OrderFlowSectionContent(
         tradeDateMillis = tradeDateMillis,
         entryTimeMillis = entryTimeMillis,
         exitTimeMillis = exitTimeMillis,
+        footprintPhotos = footprintPhotos,
+        cvdDeltaPhotos = cvdDeltaPhotos,
+        volumeProfilePhotos = volumeProfilePhotos,
+        liquidityHeatmapPhotos = liquidityHeatmapPhotos,
         bookmapDomPhotos = bookmapDomPhotos,
+        aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
         isCvdEntryOverridden = isCvdEntryOverridden,
         isCvdExitOverridden = isCvdExitOverridden,
         isCvdDirectionOverridden = isCvdDirectionOverridden,
@@ -312,6 +334,7 @@ fun OrderFlowSectionContent(
         onSaveBookEvent = onSaveBookEvent,
         onDeleteBookEvent = onDeleteBookEvent,
         onBookEventLimitReached = onBookEventLimitReached,
+        onSavePhotoAnnotations = onSavePhotoAnnotations,
       )
     }
   }
@@ -343,7 +366,12 @@ private fun OrderFlowSubSectionCard(
   tradeDateMillis: Long,
   entryTimeMillis: Long?,
   exitTimeMillis: Long?,
+  footprintPhotos: List<TradePhoto>,
+  cvdDeltaPhotos: List<TradePhoto>,
+  volumeProfilePhotos: List<TradePhoto>,
+  liquidityHeatmapPhotos: List<TradePhoto>,
   bookmapDomPhotos: List<TradePhoto>,
+  aiDraftOrderFlowKeys: Set<String>,
   isCvdEntryOverridden: Boolean,
   isCvdExitOverridden: Boolean,
   isCvdDirectionOverridden: Boolean,
@@ -399,10 +427,14 @@ private fun OrderFlowSubSectionCard(
   onSaveBookEvent: (String?, BookEventData) -> Unit,
   onDeleteBookEvent: (String) -> Unit,
   onBookEventLimitReached: () -> Unit,
+  onSavePhotoAnnotations: (String, String) -> Unit,
 ) {
   val isInterpretation = section.defaultKind == ObservationKind.INTERPRETATION
   var expanded by rememberSaveable(section.name) {
     mutableStateOf(section != ObservationSection.BOOKMAP)
+  }
+  var editExpanded by rememberSaveable(section.name) {
+    mutableStateOf(false)
   }
   val chevronRotation by animateFloatAsState(
     targetValue = if (expanded) 180f else 0f,
@@ -511,133 +543,223 @@ private fun OrderFlowSubSectionCard(
         ) {
           HorizontalDivider(color = dividerColor)
 
+          val usesVisualSplit = section == ObservationSection.FOOTPRINT ||
+            section == ObservationSection.CVD ||
+            section == ObservationSection.VOLUME_PROFILE ||
+            section == ObservationSection.LIQUIDITY ||
+            section == ObservationSection.BOOKMAP
+
           when (section) {
             ObservationSection.FOOTPRINT -> {
-              FootprintCandlesSection(
-                valuesByKey = valuesByKey,
-                tradeLevelBuiltIns = builtInFields,
+              FootprintVisualDataSplit(
                 candles = footprintCandles,
-                tradeDateMillis = tradeDateMillis,
-                entryTimeMillis = entryTimeMillis,
-                isReadingChart = isReadingFootprintChart,
-                autofillError = footprintAutofillError,
+                valuesByKey = valuesByKey,
+                chartTimezone = chartTimezone,
+                screenshots = footprintPhotos,
                 aiDraftOrderFlowKeys = footprintDraftKeys,
-                aiAutofillWarnings = aiAutofillWarnings,
-                aiAutofillCvdShown = aiAutofillCvdShown,
-                pendingTimestampConflicts = pendingTimestampConflicts,
-                formResetKey = formResetKey,
-                onFieldTextChange = onFieldTextChange,
-                onFieldBoolChange = onFieldBoolChange,
-                onSaveCandle = onSaveFootprintCandle,
-                onDeleteCandle = onDeleteFootprintCandle,
-                onLimitReached = onCandleLimitReached,
-                onRetryAutofill = onRetryFootprintAutofill,
-                onAcceptAllDrafts = onAcceptAllAiDrafts,
-                onAcceptSelectedDrafts = onAcceptSelectedAiDrafts,
-                onDiscardDrafts = onDiscardAiDrafts,
-                onResolveConflictReplace = onResolveTimestampConflictReplace,
-                onResolveConflictKeepBoth = onResolveTimestampConflictKeepBoth,
-                onResolveConflictSkip = onResolveTimestampConflictSkip,
+                editExpanded = editExpanded,
+                onToggleEdit = { editExpanded = !editExpanded },
               )
+              if (editExpanded || isReadingFootprintChart || footprintAutofillError != null || pendingTimestampConflicts.isNotEmpty()) {
+                FootprintCandlesSection(
+                  valuesByKey = valuesByKey,
+                  tradeLevelBuiltIns = builtInFields,
+                  candles = footprintCandles,
+                  tradeDateMillis = tradeDateMillis,
+                  entryTimeMillis = entryTimeMillis,
+                  isReadingChart = isReadingFootprintChart,
+                  autofillError = footprintAutofillError,
+                  aiDraftOrderFlowKeys = footprintDraftKeys,
+                  aiAutofillWarnings = aiAutofillWarnings,
+                  aiAutofillCvdShown = aiAutofillCvdShown,
+                  pendingTimestampConflicts = pendingTimestampConflicts,
+                  formResetKey = formResetKey,
+                  onFieldTextChange = onFieldTextChange,
+                  onFieldBoolChange = onFieldBoolChange,
+                  onSaveCandle = onSaveFootprintCandle,
+                  onDeleteCandle = onDeleteFootprintCandle,
+                  onLimitReached = onCandleLimitReached,
+                  onRetryAutofill = onRetryFootprintAutofill,
+                  onAcceptAllDrafts = onAcceptAllAiDrafts,
+                  onAcceptSelectedDrafts = onAcceptSelectedAiDrafts,
+                  onDiscardDrafts = onDiscardAiDrafts,
+                  onResolveConflictReplace = onResolveTimestampConflictReplace,
+                  onResolveConflictKeepBoth = onResolveTimestampConflictKeepBoth,
+                  onResolveConflictSkip = onResolveTimestampConflictSkip,
+                )
+              }
             }
             ObservationSection.CVD -> {
-              CvdSection(
+              CvdVisualDataSplit(
                 valuesByKey = valuesByKey,
                 series = cvdSeries,
                 manualPoints = manualCvdPoints,
-                chartTimezone = chartTimezone,
-                tradeDateMillis = tradeDateMillis,
-                entryTimeMillis = entryTimeMillis,
-                isEntryOverridden = isCvdEntryOverridden,
-                isExitOverridden = isCvdExitOverridden,
-                isDirectionOverridden = isCvdDirectionOverridden,
-                formResetKey = formResetKey,
-                onFieldTextChange = onFieldTextChange,
-                onFieldBoolChange = onFieldBoolChange,
-                onResetEntryAuto = onResetCvdEntryAuto,
-                onResetExitAuto = onResetCvdExitAuto,
-                onResetDirectionAuto = onResetCvdDirectionAuto,
-                onSaveCvdPoint = onSaveCvdPoint,
-                onDeleteCvdPoint = onDeleteCvdPoint,
+                screenshots = cvdDeltaPhotos,
+                aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
+                editExpanded = editExpanded,
+                onToggleEdit = { editExpanded = !editExpanded },
               )
+              if (editExpanded) {
+                CvdSection(
+                  valuesByKey = valuesByKey,
+                  series = cvdSeries,
+                  manualPoints = manualCvdPoints,
+                  chartTimezone = chartTimezone,
+                  tradeDateMillis = tradeDateMillis,
+                  entryTimeMillis = entryTimeMillis,
+                  isEntryOverridden = isCvdEntryOverridden,
+                  isExitOverridden = isCvdExitOverridden,
+                  isDirectionOverridden = isCvdDirectionOverridden,
+                  formResetKey = formResetKey,
+                  onFieldTextChange = onFieldTextChange,
+                  onFieldBoolChange = onFieldBoolChange,
+                  onResetEntryAuto = onResetCvdEntryAuto,
+                  onResetExitAuto = onResetCvdExitAuto,
+                  onResetDirectionAuto = onResetCvdDirectionAuto,
+                  onSaveCvdPoint = onSaveCvdPoint,
+                  onDeleteCvdPoint = onDeleteCvdPoint,
+                )
+              }
             }
-            ObservationSection.LIQUIDITY -> {
-              LiquiditySection(
-                builtInFields = builtInFields,
-                customFields = customFields,
+            ObservationSection.VOLUME_PROFILE -> {
+              VolumeProfileVisualDataSplit(
                 valuesByKey = valuesByKey,
-                levels = liquidityLevels,
-                savedSnapshots = liquidationSnapshots,
-                summary = liquiditySummary,
                 entryPrice = entryPrice,
                 stopLoss = stopLoss,
                 takeProfit = takeProfit,
-                chartTimezone = chartTimezone,
-                tradeDateMillis = tradeDateMillis,
-                entryTimeMillis = entryTimeMillis,
-                isReadingChart = isReadingLiquidityChart,
-                autofillError = liquidityAutofillError,
-                aiDraftOrderFlowKeys = liquidityDraftKeys,
-                liquiditySnapshotDrafts = liquidationSnapshotDrafts,
-                aiAutofillWarnings = liquidityAutofillWarnings,
-                liquidityReferenceLastPrice = liquidityReferenceLastPrice,
+                screenshots = volumeProfilePhotos,
+                aiDraftOrderFlowKeys = aiDraftOrderFlowKeys,
+                editExpanded = editExpanded,
+                onToggleEdit = { editExpanded = !editExpanded },
+              )
+              if (editExpanded) {
+                builtInFields.forEach { field ->
+                  val currentValue = valuesByKey[field.key] ?: OrderFlowInputValue()
+                  val label = stringResource(field.labelRes)
+                  OrderFlowFieldControl(
+                    fieldKey = field.key,
+                    label = label,
+                    valueType = field.valueType,
+                    choices = field.choices,
+                    multiline = field.multiline,
+                    currentValue = currentValue,
+                    resetKey = formResetKey,
+                    onTextChange = { text -> onFieldTextChange(field.key, text) },
+                    onBoolChange = { bool -> onFieldBoolChange(field.key, bool) },
+                  )
+                }
+              }
+            }
+            ObservationSection.LIQUIDITY -> {
+              LiquidityVisualDataSplit(
+                levels = liquidityLevels,
+                liquiditySummary = liquiditySummary,
+                entryPrice = entryPrice,
+                stopLoss = stopLoss,
+                takeProfit = takeProfit,
+                snapshotLastPrice = liquidityReferenceLastPrice,
                 tradeInstrument = tradeInstrument,
                 includedMismatchedLevelIds = includedMismatchedLevelIds,
-                formResetKey = formResetKey,
-                onFieldTextChange = onFieldTextChange,
-                onFieldBoolChange = onFieldBoolChange,
-                onSaveLevel = onSaveLiquidityLevel,
-                onDeleteLevel = onDeleteLiquidityLevel,
-                onToggleIncludeMismatchedLevel = onToggleIncludeMismatchedLevel,
-                onLimitReached = onLiquidityLimitReached,
-                onMoveCustomField = onMoveCustomField,
-                onRenameCustomField = onRenameCustomField,
-                onHideCustomField = onHideCustomField,
-                onOpenAddCustomField = onOpenAddFieldDialog,
-                onRetryAutofill = onRetryLiquidityAutofill,
-                onAcceptAllDrafts = onAcceptAllLiquidityAiDrafts,
-                onAcceptSelectedDrafts = onAcceptSelectedLiquidityAiDrafts,
-                onDiscardDrafts = onDiscardLiquidityAiDrafts,
-                onAcceptSnapshot = onAcceptLiquiditySnapshot,
-                onAppendSnapshot = onAppendLiquiditySnapshot,
-                onDismissSnapshot = onDismissLiquiditySnapshot,
-                onDeleteSavedSnapshot = onDeleteLiquiditySnapshot,
+                screenshots = liquidityHeatmapPhotos,
+                snapshotDraftCount = liquidationSnapshotDrafts.size,
+                draftKeyCount = liquidityDraftKeys.size,
+                editExpanded = editExpanded,
+                onToggleEdit = { editExpanded = !editExpanded },
+                onOpenEditor = { editExpanded = true },
               )
+              if (editExpanded || isReadingLiquidityChart || liquidityAutofillError != null) {
+                LiquiditySection(
+                  builtInFields = builtInFields,
+                  customFields = customFields,
+                  valuesByKey = valuesByKey,
+                  levels = liquidityLevels,
+                  savedSnapshots = liquidationSnapshots,
+                  summary = liquiditySummary,
+                  entryPrice = entryPrice,
+                  stopLoss = stopLoss,
+                  takeProfit = takeProfit,
+                  chartTimezone = chartTimezone,
+                  tradeDateMillis = tradeDateMillis,
+                  entryTimeMillis = entryTimeMillis,
+                  isReadingChart = isReadingLiquidityChart,
+                  autofillError = liquidityAutofillError,
+                  aiDraftOrderFlowKeys = liquidityDraftKeys,
+                  liquiditySnapshotDrafts = liquidationSnapshotDrafts,
+                  aiAutofillWarnings = liquidityAutofillWarnings,
+                  liquidityReferenceLastPrice = liquidityReferenceLastPrice,
+                  tradeInstrument = tradeInstrument,
+                  includedMismatchedLevelIds = includedMismatchedLevelIds,
+                  formResetKey = formResetKey,
+                  onFieldTextChange = onFieldTextChange,
+                  onFieldBoolChange = onFieldBoolChange,
+                  onSaveLevel = onSaveLiquidityLevel,
+                  onDeleteLevel = onDeleteLiquidityLevel,
+                  onToggleIncludeMismatchedLevel = onToggleIncludeMismatchedLevel,
+                  onLimitReached = onLiquidityLimitReached,
+                  onMoveCustomField = onMoveCustomField,
+                  onRenameCustomField = onRenameCustomField,
+                  onHideCustomField = onHideCustomField,
+                  onOpenAddCustomField = onOpenAddFieldDialog,
+                  onRetryAutofill = onRetryLiquidityAutofill,
+                  onAcceptAllDrafts = onAcceptAllLiquidityAiDrafts,
+                  onAcceptSelectedDrafts = onAcceptSelectedLiquidityAiDrafts,
+                  onDiscardDrafts = onDiscardLiquidityAiDrafts,
+                  onAcceptSnapshot = onAcceptLiquiditySnapshot,
+                  onAppendSnapshot = onAppendLiquiditySnapshot,
+                  onDismissSnapshot = onDismissLiquiditySnapshot,
+                  onDeleteSavedSnapshot = onDeleteLiquiditySnapshot,
+                )
+              }
             }
             ObservationSection.BOOKMAP -> {
-              BookmapSection(
-                builtInFields = builtInFields,
+              BookmapVisualDataSplit(
                 valuesByKey = valuesByKey,
                 restingWalls = restingWalls,
-                totalLiquidityLevelsCount = liquidityLevels.size,
-                savedSnapshots = bookmapSnapshots,
-                snapshotDrafts = bookmapSnapshotDrafts,
                 bookEvents = bookEvents,
+                entryPrice = entryPrice,
+                stopLoss = stopLoss,
+                takeProfit = takeProfit,
                 screenshots = bookmapDomPhotos,
-                chartTimezone = chartTimezone,
-                tradeDateMillis = tradeDateMillis,
-                entryTimeMillis = entryTimeMillis,
-                exitTimeMillis = exitTimeMillis,
-                isReadingChart = isReadingLiquidityChart,
-                autofillError = liquidityAutofillError,
-                tradeInstrument = tradeInstrument,
-                includedMismatchedLevelIds = includedMismatchedLevelIds,
-                formResetKey = formResetKey,
-                onFieldTextChange = onFieldTextChange,
-                onFieldBoolChange = onFieldBoolChange,
-                onSaveWall = onSaveLiquidityLevel,
-                onDeleteWall = onDeleteLiquidityLevel,
-                onToggleIncludeMismatchedLevel = onToggleIncludeMismatchedLevel,
-                onLiquidityLimitReached = onLiquidityLimitReached,
-                onSaveBookEvent = onSaveBookEvent,
-                onDeleteBookEvent = onDeleteBookEvent,
-                onBookEventLimitReached = onBookEventLimitReached,
-                onRetryAutofill = onRetryLiquidityAutofill,
-                onAcceptSnapshot = onAcceptLiquiditySnapshot,
-                onAppendSnapshot = onAppendLiquiditySnapshot,
-                onDismissSnapshot = onDismissLiquiditySnapshot,
-                onDeleteSavedSnapshot = onDeleteLiquiditySnapshot,
+                snapshotDraftCount = bookmapSnapshotDrafts.size,
+                editExpanded = editExpanded,
+                onToggleEdit = { editExpanded = !editExpanded },
               )
+              if (editExpanded || isReadingLiquidityChart || liquidityAutofillError != null) {
+                BookmapSection(
+                  builtInFields = builtInFields,
+                  valuesByKey = valuesByKey,
+                  restingWalls = restingWalls,
+                  totalLiquidityLevelsCount = liquidityLevels.size,
+                  savedSnapshots = bookmapSnapshots,
+                  snapshotDrafts = bookmapSnapshotDrafts,
+                  bookEvents = bookEvents,
+                  screenshots = bookmapDomPhotos,
+                  chartTimezone = chartTimezone,
+                  tradeDateMillis = tradeDateMillis,
+                  entryTimeMillis = entryTimeMillis,
+                  exitTimeMillis = exitTimeMillis,
+                  isReadingChart = isReadingLiquidityChart,
+                  autofillError = liquidityAutofillError,
+                  tradeInstrument = tradeInstrument,
+                  includedMismatchedLevelIds = includedMismatchedLevelIds,
+                  formResetKey = formResetKey,
+                  onFieldTextChange = onFieldTextChange,
+                  onFieldBoolChange = onFieldBoolChange,
+                  onSaveWall = onSaveLiquidityLevel,
+                  onDeleteWall = onDeleteLiquidityLevel,
+                  onToggleIncludeMismatchedLevel = onToggleIncludeMismatchedLevel,
+                  onLiquidityLimitReached = onLiquidityLimitReached,
+                  onSaveBookEvent = onSaveBookEvent,
+                  onDeleteBookEvent = onDeleteBookEvent,
+                  onBookEventLimitReached = onBookEventLimitReached,
+                  onRetryAutofill = onRetryLiquidityAutofill,
+                  onAcceptSnapshot = onAcceptLiquiditySnapshot,
+                  onAppendSnapshot = onAppendLiquiditySnapshot,
+                  onDismissSnapshot = onDismissLiquiditySnapshot,
+                  onDeleteSavedSnapshot = onDeleteLiquiditySnapshot,
+                  onSavePhotoAnnotations = onSavePhotoAnnotations,
+                )
+              }
             }
             else -> {
               builtInFields.forEach { field ->
@@ -658,7 +780,7 @@ private fun OrderFlowSubSectionCard(
             }
           }
 
-          if (section != ObservationSection.LIQUIDITY && customFields.isNotEmpty()) {
+          if ((!usesVisualSplit || editExpanded) && section != ObservationSection.LIQUIDITY && customFields.isNotEmpty()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             customFields.forEachIndexed { index, custom ->
               val currentValue = valuesByKey[custom.key] ?: OrderFlowInputValue()
@@ -684,20 +806,22 @@ private fun OrderFlowSubSectionCard(
             }
           }
 
-          OutlinedButton(
-            onClick = onOpenAddFieldDialog,
-            modifier = Modifier
-              .fillMaxWidth()
-              .defaultMinSize(minHeight = 48.dp)
-              .testTag("add_custom_field_${section.name.lowercase()}"),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.Add,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(text = stringResource(R.string.order_flow_add_custom_field))
+          if (!usesVisualSplit || editExpanded) {
+            OutlinedButton(
+              onClick = onOpenAddFieldDialog,
+              modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("add_custom_field_${section.name.lowercase()}"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Add,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(text = stringResource(R.string.order_flow_add_custom_field))
+            }
           }
         }
       }

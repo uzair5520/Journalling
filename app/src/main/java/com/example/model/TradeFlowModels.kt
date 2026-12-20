@@ -1910,7 +1910,7 @@ object CvdSeriesCalculator {
   }
 }
 
-private fun cleanNumber(value: BigDecimal): BigDecimal {
+internal fun cleanNumber(value: BigDecimal): BigDecimal {
   if (value.compareTo(BigDecimal.ZERO) == 0) return BigDecimal.ZERO
   val stripped = value.stripTrailingZeros()
   return if (stripped.scale() < 0) stripped.setScale(0) else stripped

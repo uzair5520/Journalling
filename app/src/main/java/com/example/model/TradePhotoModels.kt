@@ -63,7 +63,11 @@ data class TradePhoto(
   val filePath: String,
   val updatedAt: Long = System.currentTimeMillis(),
   val isDeleted: Boolean = false,
-)
+  val annotations: String = AnnotationCodec.EMPTY_JSON,
+) {
+  val hasAnnotations: Boolean
+    get() = AnnotationCodec.hasAnnotations(annotations)
+}
 
 @Immutable
 data class TradePhotoSlotGroup(

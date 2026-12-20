@@ -658,7 +658,7 @@ fun CvdSection(
 }
 
 @Composable
-private fun CvdLineChart(
+internal fun CvdLineChart(
   points: List<CvdSeriesCalculator.CvdChartPoint>,
   modifier: Modifier = Modifier,
 ) {

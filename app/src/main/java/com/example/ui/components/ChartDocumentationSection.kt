@@ -32,7 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Schedule
@@ -80,6 +82,13 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.model.AnnotationCodec
+import com.example.model.AnnotationColor
+import com.example.model.AnnotationGeometry
+import com.example.model.AnnotationHistory
+import com.example.model.AnnotationMark
+import com.example.model.AnnotationPreset
+import com.example.model.AnnotationPresets
 import com.example.model.MAX_TRADE_PHOTOS_PER_CATEGORY
 import com.example.model.MAX_TRADE_PHOTOS_PER_TRADE
 import com.example.model.TradePhoto
@@ -103,6 +112,9 @@ fun ChartDocumentationSectionContent(
   onShowMessage: (Int) -> Unit,
   onExternalAppFlowStarting: () -> Unit,
   onCancelExternalAppFlow: () -> Unit,
+  vpFieldValues: Map<String, String> = emptyMap(),
+  onSaveAnnotations: (String, String) -> Unit = { _, _ -> },
+  onUpdateVpField: (String, String) -> Unit = { _, _ -> },
 ) {
   var pendingAddCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
   var pendingAddCustomLabel by rememberSaveable { mutableStateOf("") }
@@ -358,6 +370,12 @@ fun ChartDocumentationSectionContent(
         viewerPhotoId = null
         onDeletePhoto(activeViewerPhoto.id)
       },
+      allTradePhotos = photos,
+      vpFieldValues = vpFieldValues,
+      onSaveAnnotations = { json ->
+        onSaveAnnotations(activeViewerPhoto.id, json)
+      },
+      onUpdateVpField = onUpdateVpField,
     )
   }
 }
@@ -693,6 +711,8 @@ private fun TradePhotoItemCard(
             .clickable(onClick = onOpenViewer)
             .testTag("trade_photo_thumb_${photo.id}"),
         ) {
+          val marks = remember(photo.annotations) { AnnotationCodec.decode(photo.annotations) }
+          val aspect = rememberImageAspectRatio(photo.filePath, photo.updatedAt)
           PhotoThumbnail(
             photoId = photo.id,
             filePath = photo.filePath,
@@ -701,6 +721,21 @@ private fun TradePhotoItemCard(
             contentDescription = stringResource(R.string.trade_photo_open_viewer_cd),
             modifier = Modifier.fillMaxSize(),
           )
+          if (marks.isNotEmpty()) {
+            AnnotationOverlayCanvas(
+              marks = marks,
+              imageAspectRatio = aspect,
+              cropToFill = true,
+              compact = true,
+              modifier = Modifier.fillMaxSize(),
+            )
+            AnnotatedThumbnailBadge(
+              modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(4.dp)
+                .testTag("trade_photo_annotated_badge_${photo.id}"),
+            )
+          }
           Box(
             modifier = Modifier
               .align(Alignment.BottomEnd)
@@ -815,6 +850,10 @@ internal fun ZoomableTradePhotoDialog(
   onDismiss: () -> Unit,
   onReplace: (() -> Unit)? = null,
   onDelete: (() -> Unit)? = null,
+  allTradePhotos: List<TradePhoto> = emptyList(),
+  vpFieldValues: Map<String, String> = emptyMap(),
+  onSaveAnnotations: ((String) -> Unit)? = null,
+  onUpdateVpField: ((fieldKey: String, value: String) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val imageRequest = remember(photo.filePath, photo.updatedAt, context) {
@@ -823,10 +862,42 @@ internal fun ZoomableTradePhotoDialog(
       .memoryCacheKey("trade_photo_full|${photo.id}|${photo.updatedAt}")
       .build()
   }
+  val imageAspectRatio = rememberImageAspectRatio(photo.filePath, photo.updatedAt)
 
-  var scale by remember(photo.id, photo.updatedAt) { mutableFloatStateOf(1f) }
-  var offset by remember(photo.id, photo.updatedAt) { mutableStateOf(Offset.Zero) }
+  var scale by remember(photo.id) { mutableFloatStateOf(1f) }
+  var offset by remember(photo.id) { mutableStateOf(Offset.Zero) }
   var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+  var isAnnotating by rememberSaveable(photo.id) { mutableStateOf(false) }
+  var selectedTool by rememberSaveable(photo.id) { mutableStateOf(AnnotatorTool.HORIZONTAL_LINE) }
+  var selectedColor by rememberSaveable(photo.id) { mutableStateOf(AnnotationColor.YELLOW) }
+  var selectedPresetId by rememberSaveable(photo.id) { mutableStateOf<String?>(null) }
+  val categoryPresets = remember(photo.category) { AnnotationPresets.forCategory(photo.category) }
+  val selectedPreset = remember(categoryPresets, selectedPresetId) {
+    categoryPresets.firstOrNull { it.id == selectedPresetId }
+  }
+
+  var history by remember(photo.id) {
+    mutableStateOf(AnnotationHistory(current = AnnotationCodec.decode(photo.annotations)))
+  }
+  var previewMark by remember(photo.id) { mutableStateOf<AnnotationMark?>(null) }
+  var pendingPrompt by remember(photo.id) { mutableStateOf<PendingMarkPrompt?>(null) }
+  var pendingVpOverwrite by remember(photo.id) { mutableStateOf<PendingVpOverwrite?>(null) }
+
+  var showBeforeAfterPicker by rememberSaveable(photo.id) { mutableStateOf(false) }
+  var comparePhotoId by rememberSaveable(photo.id) { mutableStateOf<String?>(null) }
+
+  val compareCandidates = remember(allTradePhotos, photo.id) {
+    allTradePhotos.filter { !it.isDeleted && it.id != photo.id }
+  }
+  val supportsBeforeAfter = remember(photo.category) {
+    AnnotationPresets.supportsBeforeAfter(photo.category)
+  }
+
+  fun commitAnnotations(nextMarks: List<AnnotationMark>) {
+    history = history.push(nextMarks)
+    onSaveAnnotations?.invoke(AnnotationCodec.encode(nextMarks))
+  }
 
   fun clampOffset(raw: Offset, currentScale: Float): Offset {
     if (currentScale <= 1f || containerSize.width == 0 || containerSize.height == 0) {
@@ -838,6 +909,47 @@ internal fun ZoomableTradePhotoDialog(
       x = raw.x.coerceIn(-maxX, maxX),
       y = raw.y.coerceIn(-maxY, maxY),
     )
+  }
+
+  val vpLabelMap = mapOf(
+    AnnotationPresets.VP_POC_KEY to stringResource(R.string.annotation_vp_field_poc),
+    AnnotationPresets.VP_VAH_KEY to stringResource(R.string.annotation_vp_field_vah),
+    AnnotationPresets.VP_VAL_KEY to stringResource(R.string.annotation_vp_field_val),
+    AnnotationPresets.VP_NAKED_POC_KEY to stringResource(R.string.annotation_vp_field_naked_poc),
+  )
+
+  fun applyVpFieldIfNeeded(preset: AnnotationPreset?, price: String?) {
+    val fieldKey = preset?.vpFieldKey ?: return
+    val cleanPrice = price?.trim()?.ifEmpty { null } ?: return
+    if (photo.category != TradePhotoCategory.VOLUME_PROFILE || onUpdateVpField == null) return
+    val existing = vpFieldValues[fieldKey]?.trim().orEmpty()
+    if (existing.isEmpty() || existing == cleanPrice) {
+      onUpdateVpField(fieldKey, cleanPrice)
+    } else {
+      pendingVpOverwrite = PendingVpOverwrite(
+        fieldKey = fieldKey,
+        fieldLabel = vpLabelMap[fieldKey] ?: preset.label,
+        existingValue = existing,
+        newValue = cleanPrice,
+      )
+    }
+  }
+
+  val comparePhoto = remember(compareCandidates, comparePhotoId) {
+    comparePhotoId?.let { id -> compareCandidates.firstOrNull { it.id == id } }
+  }
+
+  if (comparePhoto != null) {
+    BeforeAfterComparisonDialog(
+      initialLeft = comparePhoto,
+      initialRight = photo.copy(annotations = AnnotationCodec.encode(history.current)),
+      onChangeComparison = {
+        comparePhotoId = null
+        showBeforeAfterPicker = true
+      },
+      onDismiss = { comparePhotoId = null },
+    )
+    return
   }
 
   Dialog(
@@ -853,35 +965,77 @@ internal fun ZoomableTradePhotoDialog(
           .fillMaxSize()
           .clipToBounds()
           .onSizeChanged { containerSize = it }
-          .pointerInput(photo.id, photo.updatedAt) {
-            detectTapGestures(
-              onDoubleTap = {
-                if (scale > 1.2f) {
-                  scale = 1f
-                  offset = Offset.Zero
-                } else {
-                  scale = 2.5f
-                }
-              },
-            )
+          .pointerInput(photo.id, isAnnotating, selectedTool, selectedColor, selectedPresetId, imageAspectRatio, history.current) {
+            if (isAnnotating && onSaveAnnotations != null) {
+              detectAnnotateGestures(
+                activeTool = { selectedTool },
+                activeColor = { selectedColor },
+                activePreset = { selectedPreset },
+                toNorm = { pt ->
+                  screenToNormalizedImagePoint(
+                    screenPoint = pt,
+                    containerSize = containerSize,
+                    scale = scale,
+                    offset = offset,
+                    imageAspectRatio = imageAspectRatio,
+                  )
+                },
+                currentScale = { scale },
+                onTransform = { zoom, pan ->
+                  val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                  val nextOffset = if (nextScale <= 1f) {
+                    Offset.Zero
+                  } else {
+                    clampOffset(offset + pan, nextScale)
+                  }
+                  scale = nextScale
+                  offset = nextOffset
+                },
+                onPreviewChange = { previewMark = it },
+                onEraseAt = { norm, tolerance ->
+                  val hitIndex = AnnotationGeometry.findHitIndex(history.current, norm.x, norm.y, tolerance)
+                  if (hitIndex >= 0) {
+                    val next = history.current.toMutableList().apply { removeAt(hitIndex) }
+                    commitAnnotations(next)
+                  }
+                },
+                onMarkCompleted = { mark, preset ->
+                  if (preset != null || mark.type == com.example.model.AnnotationType.TEXT) {
+                    pendingPrompt = PendingMarkPrompt(mark = mark, preset = preset)
+                  } else {
+                    commitAnnotations(history.current + mark)
+                  }
+                },
+              )
+            } else {
+              detectTapGestures(
+                onDoubleTap = {
+                  if (scale > 1.2f) {
+                    scale = 1f
+                    offset = Offset.Zero
+                  } else {
+                    scale = 2.5f
+                  }
+                },
+              )
+            }
           }
-          .pointerInput(photo.id, photo.updatedAt) {
-            detectTransformGestures { _, pan, zoom, _ ->
-              val nextScale = (scale * zoom).coerceIn(1f, 5f)
-              val nextOffset = if (nextScale <= 1f) {
-                Offset.Zero
-              } else {
-                clampOffset(offset + pan, nextScale)
+          .pointerInput(photo.id, isAnnotating) {
+            if (!isAnnotating) {
+              detectTransformGestures { _, pan, zoom, _ ->
+                val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                val nextOffset = if (nextScale <= 1f) {
+                  Offset.Zero
+                } else {
+                  clampOffset(offset + pan, nextScale)
+                }
+                scale = nextScale
+                offset = nextOffset
               }
-              scale = nextScale
-              offset = nextOffset
             }
           },
       ) {
-        AsyncImage(
-          model = imageRequest,
-          contentDescription = stringResource(R.string.trade_photo_viewer_image_cd),
-          contentScale = ContentScale.Fit,
+        Box(
           modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -889,19 +1043,36 @@ internal fun ZoomableTradePhotoDialog(
               scaleY = scale
               translationX = offset.x
               translationY = offset.y
-            }
-            .testTag("trade_photo_fullscreen_image"),
-        )
+            },
+        ) {
+          AsyncImage(
+            model = imageRequest,
+            contentDescription = stringResource(R.string.trade_photo_viewer_image_cd),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+              .fillMaxSize()
+              .testTag("trade_photo_fullscreen_image"),
+          )
+          AnnotationOverlayCanvas(
+            marks = history.current,
+            imageAspectRatio = imageAspectRatio,
+            cropToFill = false,
+            compact = false,
+            previewMark = previewMark,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
 
+        // Top bar
         Row(
           modifier = Modifier
             .fillMaxWidth()
             .align(Alignment.TopCenter)
-            .background(Color.Black.copy(alpha = 0.55f))
+            .background(Color.Black.copy(alpha = 0.65f))
             .statusBarsPadding()
             .padding(horizontal = 12.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -938,6 +1109,35 @@ internal fun ZoomableTradePhotoDialog(
             }
           }
 
+          if (onSaveAnnotations != null) {
+            TextButton(
+              onClick = {
+                isAnnotating = !isAnnotating
+                if (!isAnnotating) {
+                  previewMark = null
+                  selectedPresetId = null
+                }
+              },
+              modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("trade_photo_annotate_toggle_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Edit,
+                contentDescription = null,
+                tint = if (isAnnotating) Color(0xFFFACC15) else Color.White,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                text = stringResource(
+                  if (isAnnotating) R.string.trade_photo_annotate_done else R.string.trade_photo_annotate_button,
+                ),
+                color = if (isAnnotating) Color(0xFFFACC15) else Color.White,
+              )
+            }
+          }
+
           IconButton(
             onClick = onDismiss,
             modifier = Modifier
@@ -952,37 +1152,89 @@ internal fun ZoomableTradePhotoDialog(
           }
         }
 
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .align(Alignment.BottomCenter)
-            .background(Color.Black.copy(alpha = 0.65f))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          val desc = photo.description?.trim()
-          if (!desc.isNullOrEmpty()) {
-            Text(
-              text = desc,
-              style = MaterialTheme.typography.bodySmall,
-              color = Color.White,
-              maxLines = 3,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        // Bottom controls
+        if (isAnnotating && onSaveAnnotations != null) {
+          AnnotateBottomToolbar(
+            category = photo.category,
+            selectedTool = selectedTool,
+            selectedColor = selectedColor,
+            selectedPreset = selectedPreset,
+            canUndo = history.canUndo,
+            canRedo = history.canRedo,
+            onSelectPreset = { preset ->
+              selectedPresetId = preset?.id
+              if (preset != null) {
+                selectedColor = preset.defaultColor
+                selectedTool = AnnotatorTool.fromMarkType(preset.type)
+              }
+            },
+            onSelectTool = { tool ->
+              selectedPresetId = null
+              selectedTool = tool
+            },
+            onSelectColor = { color -> selectedColor = color },
+            onUndo = {
+              history = history.undo()
+              onSaveAnnotations(AnnotationCodec.encode(history.current))
+            },
+            onRedo = {
+              history = history.redo()
+              onSaveAnnotations(AnnotationCodec.encode(history.current))
+            },
+            modifier = Modifier.align(Alignment.BottomCenter),
+          )
+        } else {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .align(Alignment.BottomCenter)
+              .background(Color.Black.copy(alpha = 0.65f))
+              .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            Text(
-              text = stringResource(R.string.trade_photo_pinch_hint),
-              style = MaterialTheme.typography.labelSmall,
-              color = Color.White.copy(alpha = 0.7f),
-            )
-            if (onReplace != null || onDelete != null) {
-              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val desc = photo.description?.trim()
+            if (!desc.isNullOrEmpty()) {
+              Text(
+                text = desc,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = stringResource(R.string.trade_photo_pinch_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.weight(1f),
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (supportsBeforeAfter) {
+                  TextButton(
+                    onClick = { showBeforeAfterPicker = true },
+                    modifier = Modifier
+                      .defaultMinSize(minHeight = 48.dp)
+                      .testTag("trade_photo_before_after_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Outlined.Compare,
+                      contentDescription = null,
+                      tint = Color.White,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                      text = stringResource(R.string.trade_photo_before_after_button),
+                      color = Color.White,
+                    )
+                  }
+                }
                 if (onReplace != null) {
                   TextButton(
                     onClick = onReplace,
@@ -1026,6 +1278,45 @@ internal fun ZoomableTradePhotoDialog(
       }
     }
   }
+
+  pendingPrompt?.let { prompt ->
+    AnnotationMarkPromptDialog(
+      prompt = prompt,
+      onDismiss = { pendingPrompt = null },
+      onConfirm = { price, noteText ->
+        val finalMark = prompt.mark.copy(
+          price = price ?: prompt.mark.price,
+          text = noteText ?: prompt.mark.text,
+          label = prompt.preset?.label ?: prompt.mark.label,
+        ).normalized()
+        commitAnnotations(history.current + finalMark)
+        applyVpFieldIfNeeded(prompt.preset, price)
+        pendingPrompt = null
+      },
+    )
+  }
+
+  pendingVpOverwrite?.let { overwrite ->
+    VpFieldOverwriteConfirmDialog(
+      overwrite = overwrite,
+      onConfirmOverwrite = {
+        onUpdateVpField?.invoke(overwrite.fieldKey, overwrite.newValue)
+        pendingVpOverwrite = null
+      },
+      onKeepExisting = { pendingVpOverwrite = null },
+    )
+  }
+
+  if (showBeforeAfterPicker) {
+    BeforeAfterPickerDialog(
+      candidates = compareCandidates,
+      onSelect = { chosen ->
+        showBeforeAfterPicker = false
+        comparePhotoId = chosen.id
+      },
+      onDismiss = { showBeforeAfterPicker = false },
+    )
+  }
 }
 
 @Composable
@@ -1038,7 +1329,7 @@ private fun tradePhotoCategoryLabel(
   stringResource(category.labelRes)
 }
 
-private fun formatTradePhotoTimePkt(epochMillis: Long): String {
+internal fun formatTradePhotoTimePkt(epochMillis: Long): String {
   val date = TradeSessionClassifier.formatKarachiDate(epochMillis)
   val parts = TradeSessionClassifier.toKarachiParts(epochMillis)
   val time = TradeSessionClassifier.formatMinuteOfDay((parts.hour * 60) + parts.minute)

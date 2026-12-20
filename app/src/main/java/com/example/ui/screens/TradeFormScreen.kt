@@ -466,6 +466,7 @@ fun TradeFormScreen(
               tradeDateMillis = orderFlowState.tradeDateMillis,
               entryTimeMillis = orderFlowState.entryTimeMillis,
               exitTimeMillis = orderFlowState.exitTimeMillis,
+              tradePhotos = orderFlowState.tradePhotos,
               bookmapDomPhotos = orderFlowState.bookmapDomPhotos,
               isCvdEntryOverridden = orderFlowState.isCvdEntryOverridden,
               isCvdExitOverridden = orderFlowState.isCvdExitOverridden,
@@ -523,6 +524,7 @@ fun TradeFormScreen(
               onSaveBookEvent = tradeViewModel::saveBookEvent,
               onDeleteBookEvent = tradeViewModel::deleteBookEvent,
               onBookEventLimitReached = { onShowMessage(R.string.of_bm_event_limit_reached) },
+              onSavePhotoAnnotations = tradeViewModel::updateTradePhotoAnnotations,
             )
           }
         }
@@ -568,6 +570,9 @@ fun TradeFormScreen(
               onShowMessage = onShowMessage,
               onExternalAppFlowStarting = onExternalAppFlowStarting,
               onCancelExternalAppFlow = onCancelExternalAppFlow,
+              vpFieldValues = chartDocsState.vpFieldValues,
+              onSaveAnnotations = tradeViewModel::updateTradePhotoAnnotations,
+              onUpdateVpField = tradeViewModel::updateOrderFlowText,
             )
           }
         }

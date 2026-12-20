@@ -11,6 +11,8 @@ import com.example.data.LiquidityAutofillResult
 import com.example.data.TradeRepository
 import com.example.data.local.PhotoStorageManager
 import com.example.data.remote.AutofillCvdShownDto
+import com.example.model.AnnotationCodec
+import com.example.model.AnnotationPresets
 import com.example.model.AssetClass
 import com.example.model.AutofillTimestampCollision
 import com.example.model.BookEventData
@@ -130,6 +132,7 @@ data class TradePhotoDraftDto(
   val takenTimeMillis: Long,
   val filePath: String,
   val updatedAt: Long,
+  val annotations: String = AnnotationCodec.EMPTY_JSON,
 )
 
 data class TradeFlowItemDraftDto(
@@ -452,6 +455,7 @@ data class TradeFormState(
     tradeDateMillis = tradeDateMillis,
     entryTimeMillis = entryTimeMillis,
     exitTimeMillis = exitTimeMillis,
+    tradePhotos = photos.filter { !it.isDeleted },
     bookmapDomPhotos = photos.filter {
       !it.isDeleted &&
         (it.category == TradePhotoCategory.BOOKMAP || it.category == TradePhotoCategory.DOM)
@@ -476,6 +480,14 @@ data class TradeFormState(
   fun toChartDocsSectionState(): TradeChartDocsSectionState = TradeChartDocsSectionState(
     photos = photos,
     isProcessingPhoto = isProcessingPhoto,
+    vpFieldValues = buildMap {
+      for (key in VP_PRESET_FIELD_KEYS) {
+        val text = orderFlowValues[key]?.textValue?.trim().orEmpty()
+        if (text.isNotEmpty()) {
+          put(key, text)
+        }
+      }
+    },
   )
 
   fun toDraftDto(): TradeDraftDto = TradeDraftDto(
@@ -546,6 +558,7 @@ data class TradeFormState(
         takenTimeMillis = photo.takenTimeMillis,
         filePath = photo.filePath,
         updatedAt = photo.updatedAt,
+        annotations = AnnotationCodec.normalizeJson(photo.annotations),
       )
     },
     flowItems = flowItems.filterNot { it.isDeleted }.map { item ->
@@ -818,6 +831,7 @@ data class TradeFormState(
           filePath = photoDto.filePath,
           updatedAt = photoDto.updatedAt,
           isDeleted = false,
+          annotations = AnnotationCodec.normalizeJson(photoDto.annotations),
         )
       },
       flowItems = dto.flowItems.mapNotNull { itemDto ->
@@ -991,6 +1005,7 @@ data class TradeOrderFlowSectionState(
   val tradeDateMillis: Long = 0L,
   val entryTimeMillis: Long? = null,
   val exitTimeMillis: Long? = null,
+  val tradePhotos: List<TradePhoto> = emptyList(),
   val bookmapDomPhotos: List<TradePhoto> = emptyList(),
   val isCvdEntryOverridden: Boolean = false,
   val isCvdExitOverridden: Boolean = false,
@@ -1013,6 +1028,14 @@ data class TradeOrderFlowSectionState(
 data class TradeChartDocsSectionState(
   val photos: List<TradePhoto> = emptyList(),
   val isProcessingPhoto: Boolean = false,
+  val vpFieldValues: Map<String, String> = emptyMap(),
+)
+
+private val VP_PRESET_FIELD_KEYS = listOf(
+  AnnotationPresets.VP_POC_KEY,
+  AnnotationPresets.VP_VAH_KEY,
+  AnnotationPresets.VP_VAL_KEY,
+  AnnotationPresets.VP_NAKED_POC_KEY,
 )
 
 @Immutable
@@ -2015,6 +2038,25 @@ class TradeViewModel(
         photos = state.photos.map { photo ->
           if (photo.id == photoId) {
             photo.copy(takenTimeMillis = takenTimeMillis)
+          } else {
+            photo
+          }
+        },
+      )
+    }
+  }
+
+  fun updateTradePhotoAnnotations(photoId: String, annotationsJson: String) {
+    val normalized = AnnotationCodec.normalizeJson(annotationsJson)
+    val now = System.currentTimeMillis()
+    updateForm { state ->
+      state.copy(
+        photos = state.photos.map { photo ->
+          if (photo.id == photoId) {
+            photo.copy(
+              annotations = normalized,
+              updatedAt = maxOf(now, photo.updatedAt + 1L),
+            )
           } else {
             photo
           }

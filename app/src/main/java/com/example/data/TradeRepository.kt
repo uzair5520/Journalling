@@ -218,6 +218,7 @@ class TradeRepository(
           active.category,
           active.customLabel,
         )
+        val cleanAnnotations = com.example.model.AnnotationCodec.normalizeJson(active.annotations)
         val existingEntity = existingPhotosById[active.id]
         val unchanged = existingEntity != null &&
           !existingEntity.isDeleted &&
@@ -227,6 +228,7 @@ class TradeRepository(
           existingEntity.description == cleanDescription &&
           existingEntity.takenTimeMillis == active.takenTimeMillis &&
           existingEntity.filePath == active.filePath &&
+          existingEntity.annotations == cleanAnnotations &&
           active.updatedAt <= existingEntity.updatedAt
 
         if (!unchanged) {
@@ -234,6 +236,7 @@ class TradeRepository(
             tradeId = trade.id,
             customLabel = cleanCustomLabel,
             description = cleanDescription,
+            annotations = cleanAnnotations,
             updatedAt = maxOf(active.updatedAt, nowMillis),
             isDeleted = false,
           ).toEntity()
